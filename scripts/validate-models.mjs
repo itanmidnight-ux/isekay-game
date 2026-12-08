@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 
 const assets = [
-  { name: 'guild house', path: 'assets/AR_GuildHouse/exports/AR_GuildHouse.glb', minHeight: 5, maxHeight: 10 },
+  { name: 'guild house', path: 'assets/AR_GuildHouse/exports/AR_GuildHouse.glb', minHeight: 5, maxHeight: 10, maxTriangles: 19000, requiredNodes: ['GuildDoorHinge'] },
   { name: 'guild guard', path: 'assets/CH_GuildGuard/exports/CH_GuildGuard.glb', scale: 0.78, minHeight: 1.8, maxHeight: 1.9, minAnimations: 3 },
   { name: 'dire wolf', path: 'assets/CR_DireWolf/exports/CR_DireWolf.glb', minHeight: 0.8, maxHeight: 3, minAnimations: 2 },
   { name: 'goblin raider', path: 'assets/Creatures/exports/GoblinRaider.glb', minHeight: 1.8, maxHeight: 2.4, minAnimations: 6, maxAnimations: ['Idle', 'Walk', 'Run', 'Attack', 'Hit', 'Death'], maxTriangles: 6000, maxMeshes: 20, ground: true },
@@ -39,7 +39,7 @@ for (const asset of assets) {
     triangles += (geometry.index?.count ?? geometry.attributes.position.count) / 3;
   });
   assert.ok(meshes > 0, `${asset.name} must contain renderable meshes`);
-  for (const name of asset.requiredNodes ?? []) assert.ok(gltf.scene.getObjectByName(name), `${asset.name} is missing phase geometry ${name}`);
+  for (const name of asset.requiredNodes ?? []) assert.ok(gltf.scene.getObjectByName(name), `${asset.name} is missing model node ${name}`);
   if (asset.maxMeshes) assert.ok(meshes <= asset.maxMeshes, `${asset.name} exceeds its nearby-model draw-call target: ${meshes} meshes`);
   const runtimeHeight = size.y * (asset.scale ?? 1);
   assert.ok(Number.isFinite(runtimeHeight) && runtimeHeight >= asset.minHeight && runtimeHeight <= asset.maxHeight,

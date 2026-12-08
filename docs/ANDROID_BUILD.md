@@ -1,11 +1,19 @@
-# Android demo build
+# Compilación para Android
 
-Run `npm run build` followed by `npm run build:apk`. The APK is written to `ISEKAI-demo.apk` in the project root. The script uses the checked-in WebView host template under `android-apk/build/base.apk`, embeds `dist/index.html`, copies every authored asset `exports/` directory and the creature manifest, then signs and verifies the package with Java's `jarsigner`. This keeps all runtime GLBs together and avoids packaging Blender sources or review renders.
+Instala un JDK y el SDK de Android con la plataforma 34 y Build Tools 34.0.0. Define `ANDROID_HOME` con la ruta al SDK.
 
-The persistent local signing key is created at `android-apk/signing/isekai-demo.keystore` on the first run. Keep it locally for subsequent installs; it is ignored by Git and must not be published. `npm run build:apk` creates `ISEKAI.apk` with package id `com.buddyapps.isekai` and label `ISEKAI: Rebirth`. This is a sideload build, not a Play Store release. This environment has no Android SDK, `adb`, `aapt`, `zipalign` or `apksigner`, so device installation and Package Manager validation remain unverified.
+```sh
+npm ci
+npm run build
+npm run build:apk
+```
 
-## Installation conflict with the earlier package
+El último comando compila el contenedor WebView desde `android-apk/`, incluye el juego y los modelos 3D para uso sin conexión y escribe `ISEKAI.apk`. El manifiesto apunta a Android 14 y el mínimo es Android 8.0 (API 26). El empaquetador verifica la integridad del APK y sus firmas v2 y v3.
 
-An APK cannot update an installed copy if its signing certificate differs. A clean install avoids that update-signature check. The local build key must be retained for future updates; losing it requires a new uninstall for existing installations. Uninstalling can erase local save data.
+Para instalaciones de SDK con rutas personalizadas, `ISEKAI_ANDROID_BUILD_TOOLS` admite el directorio de Build Tools y `ISEKAI_ANDROID_JAR` admite la ruta a `android.jar`. En un entorno con JRE, `ISEKAI_ECJ_JAR` permite usar el compilador Eclipse ECJ.
 
-When Android build tools are available, the APK script uses `zipalign` and `apksigner` for aligned v2/v3 signing. Here it falls back to Java `jarsigner` and patches `targetSdkVersion` to 28 so v1-only signing remains acceptable to Android versions that support the app's `minSdkVersion` 26. ZIP integrity and JAR signature checks do not prove installation; verify with Android Package Manager on a device before release.
+## Firma local y actualización
+
+La primera compilación crea la clave en `android-apk/signing/isekai-demo.keystore`. Conserva esa clave para que Android permita actualizar una instalación existente. Usa `ISEKAI_APK_KEY_PASSWORD` para configurar la contraseña local si corresponde. La clave y el APK están excluidos de Git.
+
+El APK está pensado para instalación directa. La comprobación de empaquetado verifica el manifiesto, los recursos, DEX y la firma. La instalación, el rendimiento y los controles en Android se comprueban en un dispositivo.

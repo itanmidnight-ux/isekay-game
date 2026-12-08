@@ -1,3 +1,4 @@
+import { DoorPanel } from './world/DoorPanel';
 import * as THREE from 'three';
 import './style.css';
 import { bus } from './core/Bus';
@@ -346,9 +347,19 @@ class Game {
       structure.position.copy(building.pos);
       structure.rotation.y = building.rot;
       structure.scale.set(building.w / 10, building.h / 8, building.d / 8);
+      const hinge = asset.scene.getObjectByName('GuildDoorHinge');
+      if (!hinge?.parent) throw new Error('El modelo del gremio no contiene la bisagra de la puerta.');
+      const door = new DoorPanel();
+      door.position.set(0, 0, hinge.position.z);
+      hinge.parent.add(door);
+      const hingeX = hinge.position.x;
+      hinge.position.x = 0;
+      hinge.position.z = 0;
+      door.addLeaf(hingeX, -1, hinge);
       structure.add(asset.scene);
-      building.visualRoot && (building.visualRoot.visible = false);
       town.group.add(structure);
+      this.doors.replaceDoorPanel(`door_${building.id}`, door);
+      building.visualRoot && (building.visualRoot.visible = false);
     } catch (error) {
       console.warn('No se pudo cargar el modelo detallado del gremio; se conserva el modelo procedural.', error);
     }
@@ -601,6 +612,7 @@ class Game {
     const save = slot === 0 ? await this.save.loadAuto() : await this.save.loadGame(slot);
     if (!save) { this.notify('No hay partida guardada', 'bad'); return; }
     if (this.dungeon) this.exitDungeon();
+    if (this.interiors.current) this.exitBuilding(true);
     this.playerSave = save;
     this.homeStorage.load(save.homeStorage);
     this.gameTime = Number.isFinite(save.worldState?.gameTime) ? Math.max(0, save.worldState!.gameTime) : 0;
@@ -811,7 +823,10 @@ class Game {
       this.npcs.update(dt, p.root.position, this.combat.enemies, save.hour, save.hp / maxHp(save), save.day, p.root.rotation.y);
       this.updateNpcCombatAndServices(dt);
       this.life?.update(dt, p.root.position);
-      this.doors.updateVisual(dt, p.root.position, p.root.rotation.y);
+      if (!this.interiors.current) {
+        this.world.updateWaterAnimation(this.gameTime);
+        this.doors.updateVisual(dt, p.root.position, p.root.rotation.y);
+      }
     } else {
       this.npcs.update(dt, p.root.position, this.combat.enemies, save.hour, save.hp / maxHp(save), save.day, p.root.rotation.y);
       this.updateNpcCombatAndServices(dt);
@@ -847,7 +862,12 @@ class Game {
   }
 
   /** Suelo activo: mundo exterior o sala actual. */
-  groundAt(x: number, z: number) { return this.dungeon ? 0 : this.world.height(x, z); }
+  groundAt(x: number, z: number) {
+    if (this.dungeon || this.interiors.current) return 0;
+    const terrain = this.world.height(x, z);
+    const bridge = this.world.getBridgeAt(x, z);
+    return bridge ? Math.max(terrain, bridge.start.y) : terrain;
+  }
 
   /** Colisiones activas: mundo exterior o sala actual. */
   collisionAt(x: number, z: number, radius: number) {
@@ -942,7 +962,7 @@ class Game {
       }
       if (moved && !blocking && sprint) p.runtime.stamina = Math.max(0, p.runtime.stamina - dt * 12);
       else if (!blocking) p.runtime.stamina = Math.min(100, p.runtime.stamina + dt * 5);
-      p.runtime.velocity.copy(dir).multiplyScalar(speed);
+      p.runtime.velocity.copy(dir).multiplyScalar(moved ? speed : 0);
       p.turnTo(Math.atan2(dir.x, dir.z), dt);
       if (moved && p.runtime.grounded) {
         this.footstepTimer -= dt;
@@ -1380,6 +1400,24 @@ class Game {
       this.interactTarget = { label: vein.label, action: () => this.mineVein(vein.id) };
       return;
     }
+    const door = this.doors.nearbyDoor(p.root.position, p.root.rotation.y);
+    if (door) {
+      const building = this.world.buildingById(door.buildingId)?.building;
+      if (door.isLocked) {
+        const label = door.requiredKey ? `Necesitas: ${door.requiredKey}` : 'Cerrada con llave';
+        this.interactTarget = { label, action: () => this.notify(label, 'warn') };
+      } else if (!door.isOpen) {
+        this.interactTarget = { label: 'Abrir puerta', action: () => {
+          this.doors.openDoor(door.id);
+          this.audio.door();
+        } };
+      } else if (building && this.doors.canEnter(door)) {
+        this.interactTarget = { label: `Entrar en ${building.name}`, action: () => this.enterBuilding(door.buildingId) };
+      } else if (building) {
+        this.interactTarget = { label: 'Abriendo…', action: () => {} };
+      }
+      return;
+    }
     const actor = this.npcs.nearest(p.root.position.x, p.root.position.z, 3.6);
     if (actor) {
       this.interactTarget = { label: `Hablar con ${actor.def.name}`, action: () => this.talkNpc(actor.def.id) };
@@ -1404,23 +1442,7 @@ class Game {
       };
       return;
     }
-    const nearbyDoor = this.doors?.nearbyDoor(p.root.position, p.root.rotation.y);
-    if (nearbyDoor) {
-      const owner = this.world.buildingById(nearbyDoor.buildingId);
-      const building = owner?.building;
-      if (nearbyDoor.isOpen && building) {
-        this.interactTarget = {
-          label: `Entrar en ${building.name}`,
-          action: () => this.enterBuilding(nearbyDoor.buildingId),
-        };
-      } else if (!nearbyDoor.isLocked) {
-        this.interactTarget = {
-          label: nearbyDoor.isOpen ? 'Cerrar puerta' : 'Abrir puerta',
-          action: () => nearbyDoor.isOpen ? this.doors.closeDoor(nearbyDoor.id) : this.doors.openDoor(nearbyDoor.id),
-        };
-      }
-      return;
-    }
+
   }
 
   doInteract() {
@@ -1438,6 +1460,7 @@ class Game {
     if (!kind) { this.notify(`La puerta de ${name} aún no tiene un interior configurado.`, 'warn'); return; }
     const position = p.root.position.clone();
     const rotation = p.root.rotation.y;
+    this.doors.hidePrompt();
     this.world.group.visible = false;
     this.mining.setVisible(false);
     this.npcs.group.visible = false;
@@ -1461,16 +1484,17 @@ class Game {
     this.notify(`${name}: entra y acércate al mostrador para interactuar.`, 'info');
   }
 
-  private exitBuilding() {
+  private exitBuilding(force = false) {
     const p = this.player;
     if (!p || !this.interiors.current) return;
-    if (!this.interiors.exitDoorReady) return;
+    if (!force && !this.interiors.exitDoorReady) return;
     const visit = this.interiors.leave(p.root);
     if (!visit) return;
     this.world.group.visible = true; this.npcs.group.visible = true;
     this.mining.setVisible(true);
     this.npcs.setPartyVisible(true);
     if (this.life) this.life.group.visible = true;
+    this.doors.openDoor(`door_${visit.buildingId}`);
     p.runtime.velocity.set(0, 0, 0); p.runtime.vy = 0; p.runtime.grounded = true;
     this.world.update(p.root.position.x, p.root.position.z);
     this.spawnLocalEnemies();
@@ -1605,6 +1629,7 @@ class Game {
     this.removeBeacon();
     const returnPosition = p.root.position.clone();
     const returnRotation = p.root.rotation.y;
+    this.doors.hidePrompt();
     this.world.group.visible = false;
     this.mining.setVisible(false);
     this.npcs.group.visible = false;
@@ -3146,6 +3171,7 @@ class Game {
     this.state.screen = 'title';
     await this.saveGame(true);
     if (this.dungeon) this.exitDungeon();
+    if (this.interiors.current) this.exitBuilding(true);
     if (this.player) {
       if (this.playerSave) {
         this.playerSave.position = [this.player.root.position.x, this.player.root.position.y, this.player.root.position.z];

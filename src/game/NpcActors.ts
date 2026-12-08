@@ -33,8 +33,6 @@ export interface NpcActor {
   mixer?: THREE.AnimationMixer;
   /** Current animation action. */
   currentAction?: THREE.AnimationAction;
-  /** Whether using procedural or GLB animation. */
-  useGLBAnimation: boolean;
   /** GLB animations. */
   glbAnimations?: THREE.AnimationClip[];
   /** GLB model reference. */
@@ -42,6 +40,10 @@ export interface NpcActor {
   proceduralRaceDecor?: THREE.Object3D[];
   /** Combined procedural fallback mesh and shared in-flight GLB request. */
   proceduralMesh?: THREE.Mesh;
+  articulatedBody: THREE.Group;
+  limbs: THREE.Mesh[];
+  stepPhase: number;
+  stride: number;
   glbLoad?: Promise<void>;
   /** Rutina ya expresada en coordenadas globales del mundo. */
   homePosition: THREE.Vector3;
@@ -286,14 +288,12 @@ export class NpcActors {
       try {
         const glb = await loadGLB(asset);
         if (this.actors.get(actor.def.id) !== actor) return;
-        glb.scene.scale.multiplyScalar(actor.def.appearance.height);
         actor.glbModel = glb.scene;
         actor.glbModel.visible = false;
         actor.body.add(glb.scene);
         actor.mixer = glb.mixer ?? undefined;
         actor.glbAnimations = glb.animations;
-        actor.useGLBAnimation = !!glb.mixer;
-        if (glb.mixer) playAnimation(glb.mixer, glb.animations, 'Idle');
+        actor.currentAction = playAnimation(glb.mixer, glb.animations, 'Idle', THREE.LoopRepeat, 0) ?? undefined;
       } catch (error) {
         console.warn(`No se pudo cargar el modelo de raza ${actor.def.id}; se conserva el procedural.`, error);
       } finally {
@@ -315,8 +315,7 @@ export class NpcActors {
         actor.body.add(glb.scene);
         actor.mixer = glb.mixer ?? undefined;
         actor.glbAnimations = glb.animations;
-        actor.useGLBAnimation = !!glb.mixer;
-        if (glb.mixer) playAnimation(glb.mixer, glb.animations, 'Idle');
+        actor.currentAction = playAnimation(glb.mixer, glb.animations, 'Idle', THREE.LoopRepeat, 0) ?? undefined;
       } catch (error) {
         console.warn(`No se pudo cargar el modelo de guardia ${actor.def.id}; se conserva el procedural.`, error);
       } finally {
@@ -367,12 +366,20 @@ export class NpcActors {
     parts.push(box(0.1, 0.09, 0.045, 0, 0.86, 0.285, 0, 0xd8b46a));
     parts.push(cyl(0.24, 0.34, 0.28, 12, 0, 0.77, 0, cloth));
     
-    // Brazos con mangas y guantes
+    const limbParts: { x: number; y: number; parts: Part[] }[] = [];
     for (const side of [-1, 1]) {
-      parts.push(cyl(0.08, 0.095, 0.53, 8, side * 0.13, 0.47, 0, 0x30354a));
-      parts.push(box(0.18, 0.2, 0.28, side * 0.13, 0.15, 0.055, 0, leather));
-      parts.push(cyl(0.07, 0.09, 0.5, 8, side * 0.33, 1.16, 0, cloth));
-      parts.push(sph(0.085, side * 0.33, 0.88, 0, skin, 10));
+      const hip = side * 0.13;
+      const shoulder = side * 0.33;
+      limbParts.push(
+        { x: hip, y: 0.75, parts: [
+          cyl(0.08, 0.095, 0.57, 8, hip, 0.45, 0, 0x30354a),
+          box(0.18, 0.2, 0.28, hip, 0.135, 0.055, 0, leather),
+        ] },
+        { x: shoulder, y: 1.4, parts: [
+          cyl(0.07, 0.09, 0.5, 8, shoulder, 1.16, 0, cloth),
+          sph(0.074, shoulder, 0.88, 0, skin, 8),
+        ] },
+      );
       // Hombreras para guardias y nobles
       if (guard || def.role === 'noble' || def.role === 'guildmaster') {
         parts.push(sph(0.12, side * 0.29, 1.42, 0, guard ? metal : gold, 10));
@@ -482,9 +489,22 @@ export class NpcActors {
       }
     }
 
-    const mesh = mergedMesh(parts, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false, map: surfaceDetail() }));
-    mesh.castShadow = true;
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true, map: surfaceDetail() });
+    const farParts = [...parts, ...limbParts.flatMap(limb => limb.parts)];
+    const mesh = mergedMesh(farParts.map(part => ({ ...part, geo: part.geo.clone() })), material);
     body.add(mesh);
+    const articulatedBody = new THREE.Group();
+    articulatedBody.visible = false;
+    articulatedBody.add(mergedMesh(parts, material));
+    const limbs = limbParts.map(limb => {
+      const mesh = mergedMesh(limb.parts, material);
+      mesh.geometry.translate(-limb.x, -limb.y, 0);
+      mesh.position.set(limb.x, limb.y, 0);
+      mesh.castShadow = false;
+      articulatedBody.add(mesh);
+      return mesh;
+    });
+    body.add(articulatedBody);
     let saluteArm: THREE.Group | undefined;
     if (guard) {
       saluteArm = new THREE.Group();
@@ -526,10 +546,10 @@ export class NpcActors {
     const actor: NpcActor = {
       entityId, def, group, body, label, proceduralMesh: mesh, proceduralRaceDecor, phase: Math.random() * 6.28, timer: 0, isVillager: false,
       brain: new NpcBrain(def.role), intent: 'Trabajando', attackCooldown: 0,
-      health: actorMaxHealth, maxHealth: actorMaxHealth, downTimer: 0, useGLBAnimation: false,
+      health: actorMaxHealth, maxHealth: actorMaxHealth, downTimer: 0,
       homePosition: new THREE.Vector3(points.home[0], y, points.home[1]),
       workPosition: new THREE.Vector3(points.work[0], y, points.work[1]),
-      saluteArm, saluteTimer: 0, saluteCooldown: Math.random() * 5,
+      articulatedBody, limbs, stepPhase: 0, stride: 0, saluteArm, saluteTimer: 0, saluteCooldown: Math.random() * 5,
     };
     this.group.add(group);
     this.actors.set(def.id, actor);
@@ -636,11 +656,6 @@ export class NpcActors {
         actor.saluteArm.rotation.z = -2.35 * saluteProgress;
       }
       
-      // Update GLB animation mixer
-    if (actor.useGLBAnimation && actor.mixer && actor.glbModel?.visible) {
-        actor.mixer.update(dt);
-      }
-      
       const dx = playerPos.x - actor.group.position.x;
       const dz = playerPos.z - actor.group.position.z;
       const oldX = actor.group.position.x;
@@ -651,17 +666,18 @@ export class NpcActors {
         if (actor.def.role === 'guard') void this.attachGuardModel(actor);
         else if (raceAssetForNpc(actor.def)) void this.attachRaceModel(actor);
       }
-      if (actor.glbModel) {
-        const detailed = dist < 36;
-        actor.glbModel.visible = detailed;
-        if (actor.proceduralMesh) actor.proceduralMesh.visible = !detailed;
-        actor.proceduralRaceDecor?.forEach(decor => { decor.visible = !detailed; });
-      }
+      const showGlb = !!actor.glbModel && dist < 36;
+      const showLimbs = !showGlb && dist < 21;
+      if (actor.glbModel) actor.glbModel.visible = showGlb;
+      if (actor.proceduralMesh) actor.proceduralMesh.visible = !showGlb && !showLimbs;
+      actor.articulatedBody.visible = showLimbs;
+      actor.proceduralRaceDecor?.forEach(decor => { decor.visible = !showGlb; });
+      if (actor.saluteArm && showGlb) actor.saluteArm.visible = false;
       const isCompanion = this.companionIds.includes(actor.def.id);
       const followCompanion = isCompanion && this.partyVisible;
       actor.group.visible = dist < 280 || followCompanion;
       if (dist >= 280 && !followCompanion) { this.syncActor(actor); continue; }
-      actor.body.position.y = Math.sin(actor.phase) * 0.02;
+      actor.body.position.y = Math.sin(actor.phase) * 0.008;
       const visible = dist < 26 && !actor.isVillager;
       if (actor.label.visible !== visible) actor.label.visible = visible;
       if (actor.marker) actor.marker.position.y = 3.1 + Math.sin(actor.phase * 2) * 0.08;
@@ -697,23 +713,6 @@ export class NpcActors {
       actor.intent = decision.label;
       gameplayEntityStore.setAIState(actor.entityId, decision.intent);
       
-      // Play GLB animations based on intent
-      if (actor.useGLBAnimation && actor.mixer && actor.glbAnimations && actor.glbAnimations.length > 0) {
-        const intentAnimMap: Record<string, string> = {
-          patrol: 'Walk',
-          defend: 'Attack',
-          work: 'Idle',
-          rest: 'Idle',
-          socialize: 'Idle',
-          mission: 'Walk',
-          heal: 'Idle',
-        };
-        const targetAnim = intentAnimMap[decision.intent] || 'Idle';
-        if (actor.currentAction?.getClip().name !== targetAnim) {
-          actor.currentAction = playAnimation(actor.mixer, actor.glbAnimations, targetAnim, THREE.LoopRepeat, 0.15) ?? undefined;
-        }
-      }
-      
       if (dist < 150) {
         const tx = decision.target.x - actor.group.position.x;
         const tz = decision.target.z - actor.group.position.z;
@@ -726,11 +725,41 @@ export class NpcActors {
           actor.group.position.x = nextX;
           actor.group.position.z = nextZ;
           actor.group.position.y = this.dungeonMode ? 0 : this.opts.groundY(actor.group.position.x, actor.group.position.z);
-          actor.body.rotation.y = Math.atan2(tx, tz);
-          actor.body.position.y += Math.abs(Math.sin(actor.phase * 4)) * 0.025;
+          const moveX = nextX - oldX, moveZ = nextZ - oldZ;
+          if (Math.hypot(moveX, moveZ) > 1e-4 && actor.saluteTimer <= 0) {
+            const target = Math.atan2(moveX, moveZ);
+            const delta = Math.atan2(Math.sin(target - actor.body.rotation.y), Math.cos(target - actor.body.rotation.y));
+            actor.body.rotation.y += delta * -Math.expm1(-dt * 12);
+          }
         } else if (dist < 8 && dist > 0.1) actor.body.rotation.y = Math.atan2(dx, dz);
       }
       const inverseDt = dt > 0 ? 1 / dt : 0;
+      const moved = Math.hypot(actor.group.position.x - oldX, actor.group.position.z - oldZ);
+      const speed = moved * inverseDt;
+      if (showGlb && actor.mixer && actor.glbAnimations?.length) {
+        const name = speed > 3.2 ? 'Run' : speed > 0.12 ? 'Walk' : 'Idle';
+        const clip = actor.glbAnimations.find(clip => clip.name === name)
+          ?? actor.glbAnimations.find(clip => clip.name === (speed > 0.12 ? 'Walk' : 'Idle'))
+          ?? actor.glbAnimations[0];
+        if (actor.currentAction?.getClip() !== clip) {
+          actor.currentAction?.fadeOut(0.16);
+          const next = actor.mixer.clipAction(clip);
+          actor.currentAction = next.reset().setEffectiveWeight(1).fadeIn(0.16).play();
+        }
+        actor.currentAction.setEffectiveTimeScale(speed > 0.12 && clip.name !== 'Idle'
+          ? THREE.MathUtils.clamp(speed / (clip.name === 'Run' ? 3.5 : 1.7), 0.55, 1.65) : 1);
+        actor.mixer.update(dt);
+      } else if (showLimbs) {
+        actor.stepPhase = (actor.stepPhase + moved * 4.5) % (2 * Math.PI);
+        const targetStride = THREE.MathUtils.clamp(speed / 2.2, 0, 1);
+        actor.stride = THREE.MathUtils.damp(actor.stride, targetStride, 12, dt);
+        const step = Math.sin(actor.stepPhase) * actor.stride;
+        actor.body.position.y += Math.abs(step) * 0.032;
+        actor.limbs[0].rotation.x = step * 0.52;
+        actor.limbs[1].rotation.x = step * -0.34;
+        actor.limbs[2].rotation.x = step * -0.52;
+        actor.limbs[3].rotation.x = step * 0.34;
+      }
       this.syncActor(
         actor,
         (actor.group.position.x - oldX) * inverseDt,

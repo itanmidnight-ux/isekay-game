@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Input } from '../core/Input';
 import { bus } from '../core/Bus';
 import { el } from '../ui/mobile/dom';
+import { DoorPanel } from '../world/DoorPanel';
 
 export interface DoorState {
   id: string;
@@ -13,7 +14,7 @@ export interface DoorState {
   animationProgress: number;
   autoCloseTimer: number;
   interactionRadius: number;
-  doorMesh: THREE.Group | THREE.Mesh;
+  doorMesh: THREE.Object3D;
   hingedSide: 'left' | 'right';
   swingDirection: 1 | -1;
   isLocked: boolean;
@@ -41,6 +42,7 @@ export interface DoorSaveState { id: string; isOpen: boolean; isLocked: boolean;
 
 export class DoorSystem {
   private doors = new Map<string, DoorState>();
+  private activeDoors = new Set<DoorState>();
   private input: Input;
   private camera: THREE.Camera;
   private prompt: DoorInteractionPrompt = { visible: false, position: new THREE.Vector2(), text: '', doorId: '', action: 'open' };
@@ -53,14 +55,16 @@ export class DoorSystem {
   nearbyDoor(playerPos: THREE.Vector3, playerRot: number): DoorState | undefined {
     let nearest: DoorState | undefined;
     let nearestDist = Infinity;
-    const forward = new THREE.Vector3(Math.sin(playerRot), 0, Math.cos(playerRot));
+    const forwardX = Math.sin(playerRot), forwardZ = Math.cos(playerRot);
     for (const door of this.doors.values()) {
-      const dist = door.position.distanceTo(playerPos);
-      if (dist >= door.interactionRadius || dist >= nearestDist) continue;
-      const toDoor = new THREE.Vector3().subVectors(door.position, playerPos).normalize();
-      if (toDoor.dot(forward) <= 0.25) continue;
+      const dx = door.position.x - playerPos.x;
+      const dz = door.position.z - playerPos.z;
+      const dy = door.position.y - playerPos.y;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq >= door.interactionRadius ** 2 || distSq >= nearestDist) continue;
+      if (dx * forwardX + dz * forwardZ <= 0.25 * Math.hypot(dx, dz)) continue;
       nearest = door;
-      nearestDist = dist;
+      nearestDist = distSq;
     }
     return nearest;
   }
@@ -68,8 +72,8 @@ export class DoorSystem {
   /** Actualiza únicamente la parte visual; el consumo de interact lo hace Game. */
   updateVisual(dt: number, playerPos: THREE.Vector3, playerRot: number) {
     this.interactionCooldown = Math.max(0, this.interactionCooldown - dt);
-    this.updatePrompt(dt, playerPos, playerRot);
-    this.animateDoors(dt);
+    this.updatePrompt(playerPos, playerRot);
+    this.animateDoors(dt, playerPos);
   }
 
   constructor(input: Input, camera: THREE.Camera) {
@@ -114,11 +118,14 @@ export class DoorSystem {
   registerDoor(door: Omit<DoorState, 'animationProgress' | 'targetRotation' | 'autoCloseTimer'>) {
     const fullDoor: DoorState = {
       ...door,
-      animationProgress: door.isOpen ? 1 : 0,
+      animationProgress: door.isOpen ? door.swingDirection * Math.PI / 2 : 0,
       targetRotation: door.isOpen ? door.swingDirection * Math.PI / 2 : 0,
-      autoCloseTimer: 0,
+      autoCloseTimer: door.isOpen ? 4 : 0,
     };
+    this.unregisterDoor(door.id);
     this.doors.set(door.id, fullDoor);
+    if (door.isOpen) this.activeDoors.add(fullDoor);
+    this.applyAngle(fullDoor);
   }
 
   /** Registra el panel que ya pertenece a la casa/castillo, evitando puertas
@@ -126,12 +133,22 @@ export class DoorSystem {
   registerExistingDoor(buildingId: string, position: THREE.Vector3, rotation: number, doorMesh: THREE.Object3D, interactionRadius = 2.5) {
     this.registerDoor({
       id: `door_${buildingId}`, buildingId, position: position.clone(), rotation,
-      isOpen: false, interactionRadius, doorMesh: doorMesh as THREE.Group,
+      isOpen: false, interactionRadius, doorMesh,
       hingedSide: 'right', swingDirection: 1, isLocked: false,
     });
   }
 
+  replaceDoorPanel(id: string, panel: DoorPanel) {
+    const door = this.doors.get(id);
+    if (!door) return;
+    door.doorMesh = panel;
+    panel.getWorldPosition(door.position);
+    this.applyAngle(door);
+  }
+
   unregisterDoor(id: string) {
+    const door = this.doors.get(id);
+    if (door) this.activeDoors.delete(door);
     this.doors.delete(id);
   }
 
@@ -147,37 +164,29 @@ export class DoorSystem {
       door.requiredKey = state.requiredKey;
       door.isOpen = state.isOpen;
       door.targetRotation = state.isOpen ? door.swingDirection * Math.PI / 2 : 0;
-      door.animationProgress = state.isOpen ? 1 : 0;
-      door.doorMesh.rotation.y = door.rotation + door.targetRotation;
+      door.animationProgress = door.targetRotation;
+      door.autoCloseTimer = state.isOpen ? 4 : 0;
+      if (state.isOpen) this.activeDoors.add(door);
+      else this.activeDoors.delete(door);
+      this.applyAngle(door);
     }
   }
 
   update(dt: number, playerPos: THREE.Vector3, playerRot: number) {
     this.interactionCooldown = Math.max(0, this.interactionCooldown - dt);
-    this.updatePrompt(dt, playerPos, playerRot);
-    this.animateDoors(dt);
+    this.updatePrompt(playerPos, playerRot);
+    this.animateDoors(dt, playerPos);
     this.handleInteraction();
   }
 
-  private updatePrompt(dt: number, playerPos: THREE.Vector3, playerRot: number) {
-    let nearestDoor: DoorState | null = null;
-    let nearestDist = Infinity;
+  canEnter(door: DoorState) {
+    return door.isOpen && !door.isLocked && Math.abs(door.animationProgress) >= Math.PI * 0.4;
+  }
 
-    for (const door of this.doors.values()) {
-      const dist = door.position.distanceTo(playerPos);
-      if (dist < door.interactionRadius && dist < nearestDist) {
-        // Check if player is facing the door
-        const toDoor = new THREE.Vector3().subVectors(door.position, playerPos).normalize();
-        const playerForward = new THREE.Vector3(Math.sin(playerRot), 0, Math.cos(playerRot));
-        if (toDoor.dot(playerForward) > 0.5) {
-          nearestDist = dist;
-          nearestDoor = door;
-        }
-      }
-    }
-
+  private updatePrompt(playerPos: THREE.Vector3, playerRot: number) {
+    const nearestDoor = this.nearbyDoor(playerPos, playerRot);
     if (nearestDoor) {
-      const stateKey = `${nearestDoor.id}:${nearestDoor.isOpen}:${nearestDoor.isLocked}:${nearestDoor.requiredKey ?? ''}`;
+      const stateKey = `${nearestDoor.id}:${nearestDoor.isOpen}:${this.canEnter(nearestDoor)}:${nearestDoor.isLocked}:${nearestDoor.requiredKey ?? ''}`;
       if (this.lastNearbyDoor !== stateKey) {
         this.lastNearbyDoor = stateKey;
         this.updatePromptContent(nearestDoor);
@@ -196,7 +205,7 @@ export class DoorSystem {
     const keyEl = this.promptElement.querySelector('.door-prompt-key') as HTMLElement;
     
     const state = doorPromptState(door);
-    textEl.textContent = state.text;
+    textEl.textContent = door.isOpen && !door.isLocked && !this.canEnter(door) ? 'Abriendo…' : state.text;
     iconEl.textContent = state.icon;
     keyEl.textContent = this.input.touchMode ? 'Tocar' : 'E';
     this.prompt.action = state.action;
@@ -216,29 +225,31 @@ export class DoorSystem {
     this.prompt.visible = true;
   }
 
-  private hidePrompt() {
+  hidePrompt() {
     if (this.promptElement) {
       this.promptElement.style.display = 'none';
       this.prompt.visible = false;
     }
   }
 
-  private animateDoors(dt: number) {
-    for (const door of this.doors.values()) {
-      const speed = 3.5;
-      if (door.isOpen) {
-        door.targetRotation = door.swingDirection * Math.PI / 2;
+  private applyAngle(door: DoorState) {
+    if (door.doorMesh instanceof DoorPanel) door.doorMesh.setAngle(door.animationProgress);
+    else door.doorMesh.rotation.y = door.rotation + door.animationProgress;
+  }
+
+  private animateDoors(dt: number, playerPos: THREE.Vector3) {
+    for (const door of this.activeDoors) {
+      if (door.isOpen && door.position.distanceToSquared(playerPos) > door.interactionRadius ** 2) {
         door.autoCloseTimer -= dt;
-        if (door.autoCloseTimer <= 0) {
-          this.closeDoor(door.id);
-        }
-      } else {
-        door.targetRotation = 0;
+        if (door.autoCloseTimer <= 0) this.closeDoor(door.id);
       }
-      door.animationProgress += (door.targetRotation - door.animationProgress) * Math.min(1, speed * dt);
-      if (door.doorMesh) {
-        door.doorMesh.rotation.y = door.rotation + door.animationProgress;
+      const delta = door.targetRotation - door.animationProgress;
+      door.animationProgress += delta * -Math.expm1(-dt * 6);
+      if (Math.abs(delta) < 0.005) {
+        door.animationProgress = door.targetRotation;
+        if (!door.isOpen) this.activeDoors.delete(door);
       }
+      this.applyAngle(door);
     }
   }
 
@@ -271,17 +282,20 @@ export class DoorSystem {
 
   openDoor(id: string) {
     const door = this.doors.get(id);
-    if (!door || door.isLocked) return;
+    if (!door || door.isOpen || door.isLocked) return;
     door.isOpen = true;
     door.autoCloseTimer = 4.0;
-    door.swingDirection = Math.random() > 0.5 ? 1 : -1;
+    door.targetRotation = door.swingDirection * Math.PI / 2;
+    this.activeDoors.add(door);
     bus.emit('doorStateChanged', { id, isOpen: true });
   }
 
   closeDoor(id: string) {
     const door = this.doors.get(id);
-    if (!door) return;
+    if (!door?.isOpen) return;
     door.isOpen = false;
+    door.targetRotation = 0;
+    this.activeDoors.add(door);
     door.autoCloseTimer = 0;
     bus.emit('doorStateChanged', { id, isOpen: false });
   }
@@ -306,6 +320,7 @@ export class DoorSystem {
       this.promptElement = null;
     }
     this.doors.clear();
+    this.activeDoors.clear();
   }
 }
 
@@ -319,6 +334,11 @@ export function createDoorFromBuilding(
   const doorGroup = new THREE.Group();
   doorGroup.position.copy(doorWorldPos);
   doorGroup.rotation.y = doorRot;
+  const frame = new DoorPanel();
+  frame.position.copy(doorWorldPos);
+  frame.rotation.y = doorRot;
+  doorGroup.position.set(0, 0, 0);
+  doorGroup.rotation.y = 0;
 
   const doorWidth = 1.4, doorHeight = 2.6, doorThick = 0.12;
   const woodColor = 0x5a4030;
@@ -340,8 +360,7 @@ export function createDoorFromBuilding(
       new THREE.CylinderGeometry(0.08, 0.08, 0.18, 8),
       new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8 })
     );
-    hinge.position.set(hingedSide === 'left' ? doorWidth / 2 : -doorWidth / 2, y, doorThick / 2 + 0.06);
-    hinge.rotation.z = Math.PI / 2;
+    hinge.position.set(0, y, doorThick / 2 + 0.06);
     doorGroup.add(hinge);
   }
 
@@ -350,8 +369,7 @@ export function createDoorFromBuilding(
     new THREE.TorusGeometry(0.18, 0.035, 6, 12),
     new THREE.MeshStandardMaterial({ color: 0xc08a4a, roughness: 0.2, metalness: 0.9 })
   );
-  handle.position.set(hingedSide === 'left' ? -0.55 : 0.55, 1.2, doorThick / 2 + 0.08);
-  handle.rotation.x = Math.PI / 2;
+  handle.position.set(hingedSide === 'left' ? 1.2 : -1.2, 1.2, doorThick / 2 + 0.08);
   doorGroup.add(handle);
 
   // Lock plate
@@ -359,9 +377,11 @@ export function createDoorFromBuilding(
     new THREE.BoxGeometry(0.25, 0.35, 0.08),
     new THREE.MeshStandardMaterial({ color: metalColor, roughness: 0.3, metalness: 0.8 })
   );
-  lockPlate.position.set(hingedSide === 'left' ? -0.55 : 0.55, 1.0, doorThick / 2 + 0.05);
+  lockPlate.position.set(hingedSide === 'left' ? 1.2 : -1.2, 1.0, doorThick / 2 + 0.05);
   doorGroup.add(lockPlate);
 
+  const left = hingedSide === 'left';
+  frame.addLeaf(left ? -doorWidth / 2 : doorWidth / 2, left ? -1 : 1, doorGroup);
   return {
     id: `door_${buildingId}`,
     buildingId,
@@ -372,11 +392,9 @@ export function createDoorFromBuilding(
     animationProgress: 0,
     autoCloseTimer: 0,
     interactionRadius,
-    doorMesh: doorGroup,
+    doorMesh: frame,
     hingedSide,
     swingDirection: 1,
     isLocked: false,
   };
 }
-
-const metalColor = 0x66513a;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { REGIONS, POIS, regionAt, regionById, poiById } from '../data/regions';
 import { Town, type TownBuilding, type TownInstance } from '../world/Town';
-import { mergedMesh, pineTree, broadTree, deadTree, cactus, rock, grassTuft, flower, mushroom, Part, house, castle, lamp, fountain, shrine, wallSegment, bridge, bridgeGroup, waterPlane, riverSegment, treeCluster, dungeonEntrance } from '../world/Build';
+import { mergedMesh, pineTree, broadTree, deadTree, cactus, rock, grassTuft, flower, mushroom, Part, house, castle, lamp, fountain, shrine, wallSegment, bridge, bridgeGroup, animateWater, waterPlane, riverSegment, treeCluster, dungeonEntrance } from '../world/Build';
 import { mulberry32, fbm, ridged, clamp, hash, worldSectorRng } from '../core/MathUtils';
 import { SpatialGrid } from '../core/SpatialGrid';
 import { surfaceDetail, getDetailTexture } from '../render/Materials';
@@ -26,12 +26,19 @@ export interface TownPlacement {
   regionId: string;
 }
 
+interface RiverReach {
+  x: number; z: number; dx: number; dz: number;
+  inverseLengthSquared: number; halfWidth: number;
+}
+
+const WATER_LEVEL = 0.35;
+
 export interface WaterBody {
   id: string;
   type: 'river' | 'lake' | 'ocean';
   group: THREE.Group;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
-  flowDir?: THREE.Vector2;
+  reaches?: RiverReach[];
 }
 
 export interface BridgeData {
@@ -186,40 +193,26 @@ export class World {
   private createRiver(points: [number, number][], baseWidth: number, name: string) {
     const group = new THREE.Group();
     const rng = mulberry32(hash(`river_${name}`));
-    const segments: THREE.Vector2[] = points.map(p => new THREE.Vector2(p[0], p[1]));
+    const reaches: RiverReach[] = [];
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
 
-    for (let i = 0; i < segments.length - 1; i++) {
-      const a = segments[i];
-      const b = segments[i + 1];
-      const dx = b.x - a.x;
-      const dz = b.y - a.y;
-      const len = Math.hypot(dx, dz);
-      const segmentsCount = Math.max(3, Math.ceil(len / 20));
-      
-      const riverSeg = riverSegment(
-        a.x, a.y, dx, dz, len,
-        baseWidth * (0.8 + rng() * 0.4),
-        this.getRiverBiomeColor(a.x, a.y)
-      );
-      riverSeg.position.set(0, 0, 0);
-      group.add(riverSeg);
-
-      minX = Math.min(minX, a.x, b.x);
-      maxX = Math.max(maxX, a.x, b.x);
-      minZ = Math.min(minZ, a.y, b.y);
-      maxZ = Math.max(maxZ, a.y, b.y);
+    const materialColor = this.getRiverBiomeColor(points[0][0], points[0][1]);
+    for (let i = 0; i < points.length - 1; i++) {
+      const [x, z] = points[i];
+      const [endX, endZ] = points[i + 1];
+      const dx = endX - x, dz = endZ - z;
+      const width = baseWidth * (0.88 + rng() * 0.24);
+      const halfWidth = width / 2;
+      reaches.push({ x, z, dx, dz, inverseLengthSquared: 1 / (dx * dx + dz * dz), halfWidth });
+      group.add(riverSegment(x, z, dx, dz, Math.hypot(dx, dz), width, materialColor));
+      minX = Math.min(minX, x - halfWidth, endX - halfWidth);
+      maxX = Math.max(maxX, x + halfWidth, endX + halfWidth);
+      minZ = Math.min(minZ, z - halfWidth, endZ - halfWidth);
+      maxZ = Math.max(maxZ, z + halfWidth, endZ + halfWidth);
     }
-
+    group.position.y = WATER_LEVEL;
     this.waterBodies.set(name, {
-      id: name,
-      type: 'river',
-      group,
-      bounds: { minX, maxX, minZ, maxZ },
-      flowDir: new THREE.Vector2(
-        segments[segments.length - 1].x - segments[0].x,
-        segments[segments.length - 1].y - segments[0].y
-      ).normalize(),
+      id: name, type: 'river', group, bounds: { minX, maxX, minZ, maxZ }, reaches,
     });
     this.group.add(group);
   }
@@ -227,12 +220,13 @@ export class World {
   private createLake(x: number, z: number, radius: number, name: string, biome: string) {
     const group = new THREE.Group();
     const lakeMesh = waterPlane(radius * 2, this.getWaterColor(biome));
-    lakeMesh.position.set(0, 0.1, 0);
+    lakeMesh.position.set(x, WATER_LEVEL, z);
     lakeMesh.rotation.x = -Math.PI / 2;
     group.add(lakeMesh);
 
     // Add shore rocks and vegetation
     const shoreRng = mulberry32(hash(`lake_${name}`));
+    const shoreline: Part[] = [];
     for (let i = 0; i < 30; i++) {
       const angle = shoreRng() * Math.PI * 2;
       const r = radius + shoreRng() * 15;
@@ -242,10 +236,11 @@ export class World {
       const rocks = rock(1 + shoreRng() * 2, 0x6b6f76, shoreRng);
       for (const r of rocks) {
         r.geo.translate(sx, sy, sz);
-        group.add(mergedMesh([r], new THREE.MeshLambertMaterial({ vertexColors: true, map: getDetailTexture('stone') })));
+        shoreline.push(r);
       }
     }
 
+    group.add(mergedMesh(shoreline));
     this.waterBodies.set(name, {
       id: name,
       type: 'lake',
@@ -269,39 +264,21 @@ export class World {
       if (!waterBody) continue;
 
       const bridgeMesh = bridgeGroup(bl.length, 6, this.getBridgeStyle(bl.river));
-      const bridgeGroupObj = new THREE.Group();
-      bridgeMesh.position.set(bl.x, 4, bl.z);
-      bridgeGroupObj.add(bridgeMesh);
-
-      // Add railings
-      const railing = new THREE.Group();
-      for (let i = 0; i <= bl.length; i += 3) {
-        const post = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.15, 0.15, 1.2, 6),
-          new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8, metalness: 0.1 })
-        );
-        post.position.set(-bl.length / 2 + i, 1.8, -3);
-        post.castShadow = true;
-        railing.add(post);
-        const post2 = post.clone();
-        post2.position.z = 3;
-        railing.add(post2);
-      }
-      bridgeGroupObj.add(railing);
-
-      // Colliders for bridge
-      const colliders: { x: number; z: number; hw: number; hd: number }[] = [
-        { x: bl.x, z: bl.z, hw: bl.length / 2, hd: 4 }
-      ];
+      const deckY = Math.max(WATER_LEVEL + 0.55,
+        this.height(bl.x - bl.length / 2, bl.z),
+        this.height(bl.x + bl.length / 2, bl.z));
+      bridgeMesh.position.set(bl.x, deckY - 0.5, bl.z);
+      bridgeMesh.rotation.y = Math.PI / 2;
+      const colliders = [{ x: bl.x, z: bl.z, hw: bl.length / 2, hd: 3 }];
 
       this.bridges.set(bl.name, {
         id: bl.name,
-        group: bridgeGroupObj,
-        start: new THREE.Vector3(bl.x - bl.length / 2, 4, bl.z),
-        end: new THREE.Vector3(bl.x + bl.length / 2, 4, bl.z),
+        group: bridgeMesh,
+        start: new THREE.Vector3(bl.x - bl.length / 2, deckY, bl.z),
+        end: new THREE.Vector3(bl.x + bl.length / 2, deckY, bl.z),
         colliders,
       });
-      this.group.add(bridgeGroupObj);
+      this.group.add(bridgeMesh);
     }
   }
 
@@ -427,26 +404,8 @@ export class World {
     if (r.biome === 'swamp') h -= 3;
     if (r.biome === 'sky') h += Math.max(0, fbm(x * 0.012, z * 0.012, 3, 5)) * 9;
 
-    // Water level adjustments
-    for (const wb of this.waterBodies.values()) {
-      if (wb.type === 'lake' && x >= wb.bounds.minX && x <= wb.bounds.maxX && z >= wb.bounds.minZ && z <= wb.bounds.maxZ) {
-        const dist = Math.hypot(x - (wb.bounds.minX + wb.bounds.maxX) / 2, z - (wb.bounds.minZ + wb.bounds.maxZ) / 2);
-        if (dist < (wb.bounds.maxX - wb.bounds.minX) / 2) {
-          h = Math.min(h, 0.5);
-        }
-      }
-      if (wb.type === 'river') {
-        const dx = x - wb.bounds.minX, dz = z - wb.bounds.minZ;
-        // Simplified river check
-        if (wb.flowDir) {
-          const proj = dx * wb.flowDir.x + dz * wb.flowDir.y;
-          if (proj > 0 && proj < (wb.bounds.maxX - wb.bounds.minX)) {
-            const perp = Math.abs(dx * wb.flowDir.y - dz * wb.flowDir.x);
-            if (perp < 15) h = Math.min(h, 0.3);
-          }
-        }
-      }
-    }
+    const water = this.getWaterBodyAt(x, z);
+    if (water) h = Math.min(h, WATER_LEVEL - 0.6);
 
     // Town plateaus
     for (const town of TOWN_CENTERS.values()) {
@@ -507,6 +466,10 @@ export class World {
     const next = this.loadQueue.shift();
     if (next && !this.sectors.has(next.id)) this.loadSector(next.sx, next.sz);
     this.updateWaterBodies(playerX, playerZ);
+  }
+
+  updateWaterAnimation(seconds: number) {
+    if (this.settings.quality !== 'low') animateWater(seconds);
   }
 
   private updateWaterBodies(playerX: number, playerZ: number) {
@@ -589,36 +552,17 @@ export class World {
         const y3 = sampledHeights[heightIndex + heightStride + 1];
         const y4 = sampledHeights[heightIndex + heightStride];
         verts.push(x0 + ix / steps * size, y, z0 + iz / steps * size);
-        verts.push(x0 + (ix + 1) / steps * size, y2, z0 + iz / steps * size);
-        verts.push(x0 + (ix + 1) / steps * size, y3, z0 + (iz + 1) / steps * size);
+        verts.push(wx2, y3, wz2);
+        verts.push(wx2, y2, wz);
         verts.push(x0 + ix / steps * size, y, z0 + iz / steps * size);
-        verts.push(x0 + (ix + 1) / steps * size, y3, z0 + (iz + 1) / steps * size);
-        verts.push(x0 + ix / steps * size, y4, z0 + (iz + 1) / steps * size);
+        verts.push(wx, y4, wz2);
+        verts.push(wx2, y3, wz2);
 
         const slope = Math.min(1, Math.abs(y - y3) / 6 + Math.abs(y - y4) / 6);
         const noise = fbm(wx * 0.05, wz * 0.05, 2, 91) * 0.5 + 0.5;
         const road = this.roadFactor(wx, wz);
         
-        // Check if in water
-        let inWater = false;
-        for (const wb of this.waterBodies.values()) {
-          if (wb.type === 'lake' && wx >= wb.bounds.minX && wx <= wb.bounds.maxX && wz >= wb.bounds.minZ && wz <= wb.bounds.maxZ) {
-            inWater = true; break;
-          }
-        }
-        if (!inWater) {
-          for (const wb of this.waterBodies.values()) {
-            if (wb.type === 'river' && wb.flowDir) {
-              const dx = wx - wb.bounds.minX, dz = wz - wb.bounds.minZ;
-              const proj = dx * wb.flowDir.x + dz * wb.flowDir.y;
-              if (proj > 0 && proj < (wb.bounds.maxX - wb.bounds.minX)) {
-                const perp = Math.abs(dx * wb.flowDir.y - dz * wb.flowDir.x);
-                if (perp < 12) { inWater = true; break; }
-              }
-            }
-          }
-        }
-
+        const inWater = y < WATER_LEVEL && this.getWaterBodyAt(wx, wz);
         if (inWater) {
           tmp.set(waterCol);
         } else {
@@ -658,14 +602,7 @@ export class World {
       }
       if (inTown || this.roadFactor(px, pz) > 0.35) continue;
       
-      // Check water
-      let inWater = false;
-      for (const wb of this.waterBodies.values()) {
-        if (wb.type === 'lake' && px >= wb.bounds.minX && px <= wb.bounds.maxX && pz >= wb.bounds.minZ && pz <= wb.bounds.maxZ) {
-          inWater = true; break;
-        }
-      }
-      if (inWater) continue;
+      if (py < WATER_LEVEL && this.getWaterBodyAt(px, pz)) continue;
 
       let pieces: Part[] = [];
       const r = rng();
@@ -711,14 +648,7 @@ export class World {
     for (let i = 0; i < 12; i++) {
       const px = x0 + rng() * size, pz = z0 + rng() * size;
       const py = this.height(px, pz);
-      // Skip water
-      let inWater = false;
-      for (const wb of this.waterBodies.values()) {
-        if (wb.type === 'lake' && px >= wb.bounds.minX && px <= wb.bounds.maxX && pz >= wb.bounds.minZ && pz <= wb.bounds.maxZ) {
-          inWater = true; break;
-        }
-      }
-      if (inWater) continue;
+      if (py < WATER_LEVEL && this.getWaterBodyAt(px, pz)) continue;
       const f = flower([0xffd4e8, 0xffef8a, 0x9fe8ff][Math.floor(rng() * 3)]);
       for (const p of f) { p.geo.translate(px, py, pz); flowers.push(p); }
     }
@@ -729,12 +659,10 @@ export class World {
   }
 
   collide(x: number, z: number, radius: number) {
-    // Bridges are passable ground and must be checked before terrain blockers.
     for (const bridge of this.bridges.values()) {
-      const c = bridge.colliders[0];
-      const dx = x - c.x;
-      const dz = z - c.z;
-      if (Math.abs(dx) < c.hw + radius && Math.abs(dz) < c.hd + radius) return false;
+      const deck = bridge.colliders[0];
+      const along = Math.abs(x - deck.x), across = Math.abs(z - deck.z);
+      if (along < deck.hw - 0.25 && Math.abs(across - deck.hd) < radius + 0.18) return true;
     }
     // Gate state changes at runtime, so gates have a separate static index.
     if (this.gatesClosed && !this.guildGateAccess) {
@@ -830,17 +758,19 @@ export class World {
   }
 
   getWaterBodyAt(x: number, z: number): WaterBody | undefined {
-    for (const wb of this.waterBodies.values()) {
-      if (wb.type === 'lake' && x >= wb.bounds.minX && x <= wb.bounds.maxX && z >= wb.bounds.minZ && z <= wb.bounds.maxZ) {
-        return wb;
+    for (const water of this.waterBodies.values()) {
+      const { minX, maxX, minZ, maxZ } = water.bounds;
+      if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
+      if (water.type === 'lake') {
+        const dx = x - (minX + maxX) / 2, dz = z - (minZ + maxZ) / 2;
+        if (dx * dx + dz * dz <= ((maxX - minX) / 2) ** 2) return water;
       }
-      if (wb.type === 'river' && wb.flowDir) {
-        const dx = x - wb.bounds.minX, dz = z - wb.bounds.minZ;
-        const proj = dx * wb.flowDir.x + dz * wb.flowDir.y;
-        if (proj > 0 && proj < (wb.bounds.maxX - wb.bounds.minX)) {
-          const perp = Math.abs(dx * wb.flowDir.y - dz * wb.flowDir.x);
-          if (perp < 15) return wb;
-        }
+      for (const reach of water.reaches ?? []) {
+        const dx = x - reach.x, dz = z - reach.z;
+        const progress = (dx * reach.dx + dz * reach.dz) * reach.inverseLengthSquared;
+        if (progress < 0 || progress > 1) continue;
+        const sideX = dx - progress * reach.dx, sideZ = dz - progress * reach.dz;
+        if (sideX * sideX + sideZ * sideZ < reach.halfWidth ** 2) return water;
       }
     }
     return undefined;
@@ -850,7 +780,7 @@ export class World {
     for (const bridge of this.bridges.values()) {
       const dx = x - bridge.colliders[0].x;
       const dz = z - bridge.colliders[0].z;
-      if (Math.abs(dx) < bridge.colliders[0].hw + 1 && Math.abs(dz) < bridge.colliders[0].hd + 1) {
+      if (Math.abs(dx) <= bridge.colliders[0].hw && Math.abs(dz) <= bridge.colliders[0].hd) {
         return bridge;
       }
     }

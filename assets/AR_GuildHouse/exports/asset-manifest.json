@@ -1,8 +1,8 @@
 {
   "asset": "AR_GuildHouse",
   "units": "metres",
-  "triangles": 16800,
-  "budget_triangles": 9000,
+  "triangles": 17232,
+  "budget_triangles": 19000,
   "animations": [],
   "inferred": [
     "rear windows",

@@ -38,6 +38,7 @@ import { SKILLS } from '../src/data/skills.ts';
 import { RpgSystems } from '../src/systems/RpgSystems.ts';
 import { MiningSystem } from '../src/game/Mining.ts';
 import { InteriorManager, exitDoorBlocks, resolveInteriorKind, stepDoorProgress } from '../src/game/InteriorManager.ts';
+import { DoorPanel } from '../src/world/DoorPanel.ts';
 import { Town } from '../src/world/Town.ts';
 import { DUNGEON_INTERACTION_RADIUS, DUNGEON_THRESHOLD_OFFSET_Z, nearestDungeonThreshold } from '../src/world/DungeonAccess.ts';
 import { ViewModel, weaponStrikeMotion } from '../src/game/ViewModel.ts';
@@ -56,7 +57,7 @@ import { getDetailTexture } from '../src/render/Materials.ts';
 import { creatureAssetForEnemyId, raceAssetForNpc } from '../src/loaders/CreatureAssets.ts';
 import { disposeTintedGLBMaterials, tintGLBModel } from '../src/loaders/GLBLoader.ts';
 import * as THREE from 'three';
-import { dungeonEntrance, pineTree, broadTree } from '../src/world/Build.ts';
+import { dungeonEntrance, pineTree, broadTree, riverSegment, waterPlane } from '../src/world/Build.ts';
 import { advanceWorldClock, REAL_SECONDS_PER_GAME_HOUR, solarLightState, weatherAt } from '../src/game/Atmosphere.ts';
 import { ENEMY_GLB_REGISTRY } from '../src/loaders/EnemyGLBRegistry.ts';
 import { access } from 'node:fs/promises';
@@ -332,6 +333,14 @@ for (const [index, kind] of [...new Set(['castle', 'shop', 'smith', 'guild', 'in
   assert.equal(player.rotation.y, returnRotation, `${kind} must restore the exterior facing`);
   assert.equal(interiorManager.group.visible, false);
 }
+const river = riverSegment(-20, 10, 30, 40, 50, 12, 0x335577);
+river.geometry.computeBoundingBox();
+assert.ok(river.geometry.boundingBox.getCenter(new THREE.Vector3()).distanceTo(new THREE.Vector3(-5, 0, 30)) < 1e-5);
+assert.equal(river.geometry.index.count, 6, 'a water reach uses two triangles');
+const lake = waterPlane(40, 0x335577);
+assert.equal(lake.material, river.material, 'water shares materials by color');
+assert.ok(lake.geometry instanceof THREE.CircleGeometry, 'lake follows its circular shoreline');
+
 const buildingKinds = new Set(Town.specs().flatMap(town => town.buildings.map(building => building.kind)));
 for (const generatedKind of ['castle', 'chapel', 'barn', 'warehouse', 'training', 'house']) buildingKinds.add(generatedKind);
 assert.deepEqual([...buildingKinds].filter(kind => !resolveInteriorKind(kind)), []);
@@ -346,6 +355,15 @@ for (const townSpec of Town.specs()) {
     registeredBuildingIds.add(building.id);
     assert.ok(Number.isFinite(building.door.x) && Number.isFinite(building.door.y) && Number.isFinite(building.door.z), `${building.id} must have a valid door position`);
     assert.ok(resolveInteriorKind(building.kind), `${building.id} must resolve to an interior`);
+    if (building.doorMesh instanceof DoorPanel) {
+      const leafPivots = building.doorMesh.children;
+      const closedPositions = leafPivots.map(pivot => pivot.position.toArray());
+      building.doorMesh.setAngle(Math.PI / 2);
+      assert.deepEqual(leafPivots.map(pivot => pivot.position.toArray()), closedPositions);
+      assert.ok(leafPivots.every(pivot => Math.abs(pivot.rotation.y) === Math.PI / 2));
+      if (building.kind === 'castle') assert.equal(leafPivots[0].rotation.y, -leafPivots[1].rotation.y);
+      building.doorMesh.setAngle(0);
+    }
     if (building.id === 'aldoria_guild') {
       assert.ok(building.visualRoot instanceof THREE.Group, 'Aldoria guild must expose its procedural fallback for GLB replacement');
       assert.ok(building.visualRoot.children.length > 0, 'guild fallback remains available until the detailed model loads');

@@ -1,3 +1,4 @@
+import { DoorPanel } from './DoorPanel';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { toon, surfaceDetail, getDetailTexture } from '../render/Materials';
@@ -69,6 +70,14 @@ function surfaceMaterial(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     vertexColors: true, flatShading: false, map: surfaceDetail(), normalMap: getDetailTexture('terrain'),
     normalScale: new THREE.Vector2(0.12, 0.12), roughness: 0.88, metalness: 0.025,
+  });
+}
+
+let sharedDoorSurface: THREE.MeshStandardMaterial | undefined;
+function doorSurface() {
+  return sharedDoorSurface ??= new THREE.MeshStandardMaterial({
+    vertexColors: true, map: surfaceDetail(), normalMap: getDetailTexture('wood'),
+    normalScale: new THREE.Vector2(0.32, 0.32), roughness: 0.86,
   });
 }
 
@@ -302,7 +311,6 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
 
   // Zócalo de piedra y cuerpo de yeso.
   parts.push(box(w + 0.36, 0.48, d + 0.36, 0, 0.24, 0, 0, foundation));
-  parts.push(box(w, h, d, 0, h / 2, 0, 0, wall));
 
   const ds = opts.doorSide ?? 2;
   const doorRot = ds === 2 ? 0 : ds === -2 ? Math.PI : ds === 1 ? Math.PI / 2 : -Math.PI / 2;
@@ -324,12 +332,29 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
     target.push(box(fw, fh, fd, f.cx + tx * offset + nx * out, y, f.cz + tz * offset + nz * out, f.rot, color));
   };
 
+  // Receso de entrada: el vano queda visible cuando gira la hoja.
+  const doorDepth = 0.38;
+  const facadeWidth = Math.abs(ds) === 2 ? w : d;
+  const sideWidth = (facadeWidth - doorW) / 2;
+  const facade = { rot: doorRot, cx: doorCx, cz: doorCz, width: facadeWidth };
+  parts.push(box(w - Math.abs(doorNx) * doorDepth, h, d - Math.abs(doorNz) * doorDepth,
+    -doorNx * doorDepth / 2, h / 2, -doorNz * doorDepth / 2, 0, wall));
+  for (const side of [-1, 1]) {
+    facadeBox(parts, sideWidth, h, doorDepth, side * (doorW + sideWidth) / 2, h / 2, -doorDepth / 2, wall, facade);
+  }
+  facadeBox(parts, doorW, h - doorH, doorDepth, 0, (h + doorH) / 2, -doorDepth / 2, wall, facade);
+  facadeBox(parts, doorW, doorH, 0.03, 0, doorH / 2, -doorDepth + 0.025, 0x272019, facade);
+
   // Entramado visible: postes, travesaños, beltines y vetas verticales.
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     parts.push(box(0.2, h, 0.2, sx * (w / 2 - 0.1), h / 2, sz * (d / 2 - 0.1), 0, beam));
   }
   for (const f of facades) {
-    for (const y of [0.5, h * 0.52, h - 0.16]) facadeBox(parts, f.width, 0.16, 0.18, 0, y, 0.035, beam, f);
+    for (const y of [0.5, h * 0.52, h - 0.16]) {
+      if (f.rot === doorRot && y - 0.08 < doorH) {
+        for (const side of [-1, 1]) facadeBox(parts, sideWidth, 0.16, 0.18, side * (doorW + sideWidth) / 2, y, 0.035, beam, f);
+      } else facadeBox(parts, f.width, 0.16, 0.18, 0, y, 0.035, beam, f);
+    }
     const count = Math.max(2, Math.floor(f.width / 1.45));
     for (let i = 1; i < count; i++) {
       const offset = -f.width / 2 + (i * f.width) / count;
@@ -410,30 +435,21 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
   }
 
   // Puerta interactiva, con el marco ya integrado en la estructura.
-  const door = new THREE.Group();
-  const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.14), toon(roofIsDemon ? 0x4a2630 : 0x6a4224));
-  doorMesh.position.y = doorH / 2;
-  doorMesh.castShadow = true;
-  door.add(doorMesh);
-  // Detalle de carpintería: paneles, travesaños, herrajes y manilla. Todo es
-  // hijo del mismo pivote, por lo que gira con la puerta sin separarse del
-  // marco ni perder escala al abrirse.
-  const trim = toon(roofIsDemon ? 0x241b25 : 0x3f281c);
+  const door = new DoorPanel();
+  const leaf = [
+    box(doorW, doorH, 0.12, doorW / 2, doorH / 2, 0, 0, roofIsDemon ? 0x4a2630 : 0x805838),
+  ];
   for (const y of [doorH * 0.28, doorH * 0.58]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.86, 0.075, 0.035), trim);
-    rail.position.set(0, y, 0.085);
-    door.add(rail);
+    leaf.push(box(doorW * 0.86, 0.075, 0.035, doorW / 2, y, 0.07, 0, beam));
   }
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.018, 6, 10), toon(0xc08a4a));
-  handle.rotation.x = Math.PI / 2;
-  handle.position.set(doorW * 0.28, doorH * 0.52, 0.105);
-  door.add(handle);
+  leaf.push({
+    geo: transform(new THREE.TorusGeometry(0.075, 0.017, 6, 10), doorW * 0.81, doorH * 0.52, 0.085),
+    color: 0xbc8c54,
+  });
   for (const y of [doorH * 0.22, doorH * 0.78]) {
-    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.16, 6), toon(0x5b4a3a));
-    hinge.rotation.z = Math.PI / 2;
-    hinge.position.set(-doorW / 2 + 0.05, y, 0.09);
-    door.add(hinge);
+    leaf.push(cyl(0.032, 0.032, 0.15, 6, 0.035, y, 0.075, metal));
   }
+  door.addLeaf(-doorW / 2, -1, mergedMesh(leaf, doorSurface()));
   door.position.set(doorCx + doorNx * 0.075, 0, doorCz + doorNz * 0.075);
   door.rotation.y = doorRot;
   group.add(door);
@@ -800,18 +816,19 @@ export function castle(style: CastleStyle = 'human', scale = 1): Built {
   glow.castShadow = false; glow.receiveShadow = false;
   group.add(glow);
 
-  // Hojas del portal y herrajes en una sola malla.
-  const doorParts: Part[] = [];
-  for (const x of [-1.38, 1.38]) {
-    doorParts.push(box(2.65, 4.65, 0.3, x, 2.325, 15.72, 0, p.wood));
-    for (const y of [0.655, 1.855, 3.055, 3.955]) doorParts.push(box(2.62, 0.16, 0.38, x, y, 15.72, 0, p.metal));
+  // Bisagras independientes para las dos hojas del portalón.
+  const door = new DoorPanel();
+  for (const side of [-1, 1] as const) {
+    const width = 2.65;
+    const center = -side * width / 2;
+    const leaf = [box(width, 4.65, 0.3, center, 2.325, 0, 0, p.wood)];
     for (const y of [0.655, 1.855, 3.055, 3.955]) {
-      for (const dx of [-1.05, 0, 1.05]) doorParts.push(sph(0.11, x + dx, y, 15.95, p.trim, 6));
+      leaf.push(box(2.62, 0.16, 0.38, center, y, 0, 0, p.metal));
+      for (const dx of [-1.05, 0, 1.05]) leaf.push(sph(0.08, center + dx, y, 0.21, p.trim, 6));
     }
+    door.addLeaf(side * (1.38 + width / 2), side, mergedMesh(leaf, doorSurface()));
   }
-  const door = new THREE.Group();
-  door.add(mergedMesh(doorParts, surfaceMaterial()));
-  door.position.y = 0.8;
+  door.position.set(0, 0.8, 15.72);
   group.add(door);
   group.scale.setScalar(scale);
 
@@ -994,73 +1011,38 @@ export function getEntranceAsset(kind: string, name: string): THREE.Group {
 // River, Lake, Bridge, Tree Clusters
 // ============================================================================
 
-/** River segment with animated water */
+const waterMaterials = new Map<number, THREE.MeshStandardMaterial>();
+let waterRipples: THREE.Texture | undefined;
+
+function waterMaterial(color: number) {
+  let material = waterMaterials.get(color);
+  if (material) return material;
+  waterRipples ??= getDetailTexture('water');
+  material = new THREE.MeshStandardMaterial({
+    color, normalMap: waterRipples, normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.24, transparent: true, opacity: 0.84, depthWrite: false,
+  });
+  waterMaterials.set(color, material);
+  return material;
+}
+
+export function animateWater(seconds: number) {
+  waterRipples?.offset.set((seconds * 0.019) % 1, (seconds * 0.028) % 1);
+}
+
 export function riverSegment(
   x: number, z: number, dx: number, dz: number, length: number,
   width: number, waterColor: number
-): THREE.Group {
-  const group = new THREE.Group();
-  const segments = Math.max(3, Math.ceil(length / 15));
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: waterColor,
-    roughness: 0.1,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.7,
-    side: THREE.DoubleSide,
-  });
-  
-  const waterGeo = new THREE.PlaneGeometry(width, length, 1, segments);
-  const water = new THREE.Mesh(waterGeo, waterMat);
-  water.rotation.x = -Math.PI / 2;
-  water.position.set(0, 0.3, 0);
-  group.add(water);
-
-  const bankMat = new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.9, metalness: 0.0 });
-  const bankGeo = new THREE.BoxGeometry(width + 4, 1.5, length, 1, 1, segments);
-  const leftBank = new THREE.Mesh(bankGeo, bankMat);
-  leftBank.position.set(-(width / 2 + 2), 0.5, 0);
-  leftBank.castShadow = true;
-  leftBank.receiveShadow = true;
-  group.add(leftBank);
-  
-  const rightBank = new THREE.Mesh(bankGeo, bankMat);
-  rightBank.position.set(width / 2 + 2, 0.5, 0);
-  rightBank.castShadow = true;
-  rightBank.receiveShadow = true;
-  group.add(rightBank);
-
-  const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false });
-  for (let i = 0; i < segments; i++) {
-    const foamGeo = new THREE.PlaneGeometry(width * 0.6, length / segments / 3);
-    const foam = new THREE.Mesh(foamGeo, foamMat);
-    foam.rotation.x = -Math.PI / 2;
-    foam.position.set(0, 0.35, -length / 2 + (i + 0.5) * length / segments);
-    group.add(foam);
-  }
-
-  group.position.set(x, 0, z);
-  const angle = Math.atan2(dx, dz);
-  group.rotation.y = angle;
-
-  return group;
+): THREE.Mesh {
+  const geometry = new THREE.PlaneGeometry(width, length);
+  geometry.rotateX(-Math.PI / 2);
+  geometry.rotateY(Math.atan2(dx, dz));
+  geometry.translate(x + dx / 2, 0, z + dz / 2);
+  return new THREE.Mesh(geometry, waterMaterial(waterColor));
 }
 
-/** Water plane for lakes/oceans with subtle animation */
 export function waterPlane(size: number, color: number): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(size, size, 32, 32);
-  const mat = new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.05,
-    metalness: 0.1,
-    transparent: true,
-    opacity: 0.75,
-    side: THREE.DoubleSide,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.userData.isWater = true;
-  mesh.userData.waterSize = size;
-  return mesh;
+  return new THREE.Mesh(new THREE.CircleGeometry(size / 2, 48), waterMaterial(color));
 }
 
 /** Bridge with railings */
@@ -1091,15 +1073,15 @@ export function bridgeGroup(length: number, width: number, style: 'wood' | 'ston
 
   const railingMat = new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8 });
   const postGeo = new THREE.CylinderGeometry(0.15, 0.15, 1.2, 6);
-  const railGeo = new THREE.BoxGeometry(width + 0.5, 0.1, length);
+  const railGeo = new THREE.BoxGeometry(0.18, 0.12, length);
   for (let side of [-1, 1]) {
     const rail = new THREE.Mesh(railGeo, railingMat);
-    rail.position.set(side * (width / 2 + 0.3), 1.3, 0);
+    rail.position.set(side * (width / 2), 1.55, 0);
     rail.castShadow = true;
     group.add(rail);
     for (let i = 0; i <= length; i += 2) {
       const post = new THREE.Mesh(postGeo, railingMat);
-      post.position.set(side * (width / 2 + 0.3), 1.3, -length / 2 + i);
+      post.position.set(side * (width / 2), 1.02, -length / 2 + i);
       post.castShadow = true;
       group.add(post);
     }

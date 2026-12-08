@@ -15,17 +15,25 @@ doorMat=material('DOOR_WALNUT',(.10,.045,.018,1),0,.82)
 gold=material('GUILD_BRASS',(.68,.43,.12,1),.72,.3)
 parts=[]
 def add(o): parts.append((o,'static')); return o
+def leaf(o): parts.append((o,'door')); return o
 add(cube('Foundation',(0,0,.34),(8.5,7.5,.68),stone,.06))
-add(cube('Main plaster',(0,0,2.7),(8,7,4.1),plaster,.035))
+add(cube('Main plaster',(0,.14,2.7),(8,6.72,4.1),plaster,.035))
+for side in (-1,1):
+    add(cube('Door jamb plaster',(side*2.41,-3.36,2.7),(3.18,.28,4.1),plaster,.015))
+add(cube('Door header plaster',(0,-3.36,3.68),(1.64,.28,2.14),plaster,.015))
+add(cube('Door recess',(0,-3.24,1.65),(1.64,.05,2.07),wood,.01))
 # Individual stone courses make the base readable at gameplay size.
 for z in (.18,.46):
     for x in [i*.82-3.7 for i in range(10)]:
         add(cube('Front stone',(x,-3.78,z),(.76,.16,.25),stone,.025))
-for x in (-3.85,0,3.85): add(cube('Front timber',(x,-3.57,2.75),(.20,.20,4.25),wood,.015))
+for x in (-3.85,3.85): add(cube('Front timber',(x,-3.57,2.75),(.20,.20,4.25),wood,.015))
 for x in (-3.85,3.85):
     for y in (-3.35,0,3.35): add(cube('Side timber',(x,y,2.75),(.20,.20,4.25),wood,.015))
 for z in (.75,2.65,4.65):
-    add(cube('Front beam',(0,-3.57,z),(8.15,.22,.20),wood,.015))
+    if z < 2.65:
+        for side in (-1,1): add(cube('Front beam',(side*2.45,-3.57,z),(3.25,.22,.20),wood,.015))
+    else:
+        add(cube('Front beam',(0,-3.57,z),(8.15,.22,.20),wood,.015))
     add(cube('Back beam',(0,3.57,z),(8.15,.22,.20),wood,.015))
     add(cube('Left beam',(-3.97,0,z),(.20,7.1,.20),wood,.015))
     add(cube('Right beam',(3.97,0,z),(.20,7.1,.20),wood,.015))
@@ -33,10 +41,10 @@ for z in (.75,2.65,4.65):
 for side in (-1,1):
     brace=add(cube('Diagonal brace',(side*2.9,-3.60,3.65),(.16,.16,1.7),wood,.012)); brace.rotation_euler.y=side*.65
 # Door and steps.
-add(cube('Door',(0,-3.63,1.35),(1.55,.18,2.45),doorMat,.07))
-for x in (-.48,0,.48): add(cube('Door plank',(x,-3.74,1.35),(.045,.035,2.25),wood,.008))
-add(cube('Door brace',(0,-3.76,1.25),(1.35,.045,.12),gold,.01))
-add(sphere('Door handle',(.48,-3.79,1.25),(.055,.035,.055),gold,12,8))
+leaf(cube('Door',(0,-3.63,1.35),(1.55,.18,2.45),doorMat,.07))
+for x in (-.48,0,.48): leaf(cube('Door plank',(x,-3.74,1.35),(.045,.035,2.25),wood,.008))
+leaf(cube('Door brace',(0,-3.76,1.25),(1.35,.045,.12),gold,.01))
+leaf(sphere('Door handle',(.48,-3.79,1.25),(.055,.035,.055),gold,12,8))
 add(cube('Step low',(0,-4.2,.12),(2.35,1.15,.24),stone,.035))
 add(cube('Step high',(0,-3.9,.29),(1.95,.70,.20),stone,.03))
 # Warm windows with actual frame geometry and shutters.
@@ -67,7 +75,20 @@ add(cube('Chimney crown',(2.1,1.4,7.65),(1.08,1.08,.24),stone,.035))
 add(cube('Chimney soot',(2.1,1.4,7.79),(.66,.66,.06),doorMat,.01))
 
 # Join per material: six draw calls rather than hundreds.
-join_groups(parts)
+joined=join_groups(parts)
+hinge=bpy.data.objects.new('GuildDoorHinge',None)
+scene.collection.objects.link(hinge)
+hinge.location=(-.775,-3.63,.125)
+bpy.context.view_layer.update()
+for obj,part in joined:
+    if part == 'door':
+        world=obj.matrix_world.copy()
+        obj.parent=hinge
+        obj.matrix_world=world
+if '--export-only' in sys.argv:
+    export_glb(ROOT/'exports'/'AR_GuildHouse.glb')
+    manifest(ROOT/'exports'/'asset-manifest.json','AR_GuildHouse',19000,[],['rear windows','interior plan','roof back','sign ornament'])
+    sys.exit(0)
 review=ROOT/'review'; review.mkdir(exist_ok=True)
 lighting()
 print('HOUSE: rendering',flush=True)
@@ -77,4 +98,4 @@ render(review/'05_material_threequarter.png',(11,-15,10),(0,0,3.3),14.8,True)
 bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'AR_GuildHouse_master.blend'))
 export_glb(ROOT/'exports'/'AR_GuildHouse.glb')
 print('HOUSE_TRIS',tri_count([o for o in scene.objects if o.type=='MESH']))
-manifest(ROOT/'exports'/'asset-manifest.json','AR_GuildHouse',9000,[],['rear windows','interior plan','roof back','sign ornament'])
+manifest(ROOT/'exports'/'asset-manifest.json','AR_GuildHouse',19000,[],['rear windows','interior plan','roof back','sign ornament'])

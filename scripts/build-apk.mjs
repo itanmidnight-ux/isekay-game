@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { access, chmod, cp, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, chmod, cp, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const android = join(root, 'android-apk');
-const baseApk = join(android, 'build', 'base.apk');
 const output = join(root, 'ISEKAI.apk');
 const stagingRoot = await mkdtemp(join(tmpdir(), 'isekai-apk-'));
 const staging = join(stagingRoot, 'package');
@@ -86,86 +85,56 @@ async function validateApkEntries(apkPath) {
   }
 }
 
-function readLength8(buffer, offset) {
-  const first = buffer[offset++];
-  if (first & 0x80) return { length: ((first & 0x7f) << 8) | buffer[offset++], next: offset };
-  return { length: first, next: offset };
-}
+async function compileAndroidHost() {
+  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+  const buildTools = process.env.ISEKAI_ANDROID_BUILD_TOOLS || (sdk && join(sdk, 'build-tools', '34.0.0'));
+  const platform = process.env.ISEKAI_ANDROID_JAR || (sdk && join(sdk, 'platforms', 'android-34', 'android.jar'));
+  if (!buildTools || !platform) {
+    throw new Error('Configura ANDROID_HOME con la plataforma Android 34 y Build Tools 34.0.0.');
+  }
+  const aapt2 = join(buildTools, 'aapt2');
+  const d8 = join(buildTools, 'd8');
+  const apksigner = join(buildTools, 'apksigner');
+  const zipalign = join(buildTools, 'zipalign');
+  await Promise.all([aapt2, d8, apksigner, zipalign].map(path => access(path, constants.X_OK)));
+  await access(platform, constants.R_OK);
+  const ecj = process.env.ISEKAI_ECJ_JAR;
+  const javac = process.env.JAVA_HOME
+    ? join(process.env.JAVA_HOME, 'bin', 'javac')
+    : await findExecutable('javac');
+  if (!ecj && !javac) throw new Error('Instala un JDK con javac o configura ISEKAI_ECJ_JAR.');
 
-function patchManifestTargetSdk(buffer, targetSdk) {
-  let strings = [];
-  for (let offset = 8; offset + 8 <= buffer.length;) {
-    const type = buffer.readUInt16LE(offset);
-    const headerSize = buffer.readUInt16LE(offset + 2);
-    const size = buffer.readUInt32LE(offset + 4);
-    if (size < 8 || offset + size > buffer.length) throw new Error('Manifiesto binario Android corrupto.');
-    if (type === 0x0001) {
-      const count = buffer.readUInt32LE(offset + 8);
-      const flags = buffer.readUInt32LE(offset + 16);
-      const stringsStart = buffer.readUInt32LE(offset + 20);
-      const utf8 = (flags & 0x100) !== 0;
-      for (let i = 0; i < count; i++) {
-        const relative = buffer.readUInt32LE(offset + headerSize + i * 4);
-        let cursor = offset + stringsStart + relative;
-        if (utf8) {
-          const chars = readLength8(buffer, cursor); cursor = chars.next;
-          const bytes = readLength8(buffer, cursor); cursor = bytes.next;
-          strings.push(buffer.toString('utf8', cursor, cursor + bytes.length));
-        } else {
-          let chars = buffer.readUInt16LE(cursor); cursor += 2;
-          if (chars & 0x8000) { chars = ((chars & 0x7fff) << 16) | buffer.readUInt16LE(cursor); cursor += 2; }
-          strings.push(buffer.toString('utf16le', cursor, cursor + chars * 2));
-        }
-      }
-    }
-    offset += size;
-  }
-  for (let offset = 8; offset + 8 <= buffer.length;) {
-    const type = buffer.readUInt16LE(offset);
-    const size = buffer.readUInt32LE(offset + 4);
-    if (size < 8 || offset + size > buffer.length) throw new Error('Manifiesto binario Android corrupto.');
-    if (type === 0x0102) {
-      const ext = offset + 16;
-      const nameIndex = buffer.readUInt32LE(ext + 4);
-      if (strings[nameIndex] === 'uses-sdk') {
-        const start = buffer.readUInt16LE(ext + 8);
-        const entrySize = buffer.readUInt16LE(ext + 10);
-        const count = buffer.readUInt16LE(ext + 12);
-        for (let i = 0; i < count; i++) {
-          const entry = ext + start + i * entrySize;
-          const attrName = strings[buffer.readUInt32LE(entry + 4)];
-          if (attrName === 'targetSdkVersion' && buffer[entry + 15] === 0x10) {
-            const previous = buffer.readUInt32LE(entry + 16);
-            buffer.writeUInt32LE(targetSdk, entry + 16);
-            return previous;
-          }
-        }
-      }
-    }
-    offset += size;
-  }
-  throw new Error('No se encontró targetSdkVersion tipado en AndroidManifest.xml.');
+  const app = Object.fromEntries((await readFile(join(android, 'app.properties'), 'utf8'))
+    .trim().split(/\r?\n/).map(line => line.split('=')));
+  const classes = join(stagingRoot, 'classes');
+  const resources = join(stagingRoot, 'resources.zip');
+  const resourceApk = join(stagingRoot, 'resources.apk');
+  await mkdir(classes);
+  run(aapt2, ['compile', '--dir', join(android, 'res'), '-o', resources]);
+  run(aapt2, [
+    'link', '-o', resourceApk, '-I', platform, '--manifest', join(android, 'AndroidManifest.xml'),
+    '--min-sdk-version', app.minSdk, '--target-sdk-version', '34',
+    '--version-code', app.versionCode, '--version-name', app.versionName, resources,
+  ]);
+  const javaArgs = ['-source', '8', '-target', '8', '-bootclasspath', platform, '-d', classes,
+    join(android, 'java', 'com', 'buddyapps', 'isekai', 'MainActivity.java')];
+  if (ecj) run('java', ['-jar', ecj, '-nowarn', ...javaArgs]);
+  else run(javac, javaArgs);
+  run(d8, ['--lib', platform, '--min-api', app.minSdk, '--output', staging,
+    join(classes, 'com', 'buddyapps', 'isekai', 'MainActivity.class')]);
+  run('unzip', ['-q', resourceApk, '-d', staging]);
+  return { apksigner, zipalign };
 }
 
 try {
   await mkdir(staging, { recursive: true });
   await mkdir(signingDir, { recursive: true });
-  run('unzip', ['-q', baseApk, '-d', staging]);
-  await copyFile(join(android, 'build', 'dex', 'classes.dex'), join(staging, 'classes.dex'));
+  const { apksigner, zipalign } = await compileAndroidHost();
+  await mkdir(join(staging, 'assets'));
   await copyFile(join(root, 'dist', 'index.html'), join(staging, 'assets', 'index.html'));
   await copyAuthoredExports(join(root, 'assets'));
   await copyFile(join(root, 'assets', 'Creatures', 'asset-manifest.json'), join(staging, 'assets', 'Creatures', 'asset-manifest.json'));
   await validateAndroidPayload(staging);
-
-  const apksigner = await findExecutable('apksigner');
-  const zipalign = await findExecutable('zipalign');
-  if (!apksigner) {
-    const manifestPath = join(staging, 'AndroidManifest.xml');
-    const manifest = await readFile(manifestPath);
-    const previousTarget = patchManifestTargetSdk(manifest, 28);
-    await writeFile(manifestPath, manifest);
-    console.warn(`Sin apksigner: targetSdk ${previousTarget} → 28 para permitir firma JAR v1 en Android 11+.`);
-  }
 
   run('zip', ['-q', '-X', '-9', '-r', unsigned, '.'], { cwd: staging });
   try { await stat(keystore); }
@@ -177,23 +146,13 @@ try {
     ]);
   }
   await chmod(keystore, 0o600);
-  const input = zipalign ? aligned : unsigned;
-  if (zipalign) run(zipalign, ['-f', '-p', '4', unsigned, aligned]);
-  if (apksigner) {
-    run(apksigner, [
-      'sign', '--ks', keystore, '--ks-key-alias', 'isekai-demo',
-      '--ks-pass', `pass:${password}`, '--key-pass', `pass:${password}`,
-      '--out', signed, input,
-    ]);
-    run(apksigner, ['verify', '--verbose', '--print-certs', signed]);
-  } else {
-    run('jarsigner', [
-      '-keystore', keystore, '-storepass', password, '-keypass', password,
-      '-digestalg', 'SHA-256', '-sigalg', 'SHA256withRSA', '-signedjar', signed,
-      input, 'isekai-demo',
-    ]);
-    run('jarsigner', ['-verify', signed]);
-  }
+  run(zipalign, ['-f', '-p', '4', unsigned, aligned]);
+  run(apksigner, [
+    'sign', '--ks', keystore, '--ks-key-alias', 'isekai-demo',
+    '--ks-pass', 'env:ISEKAI_APK_SIGNING_PASSWORD', '--key-pass', 'env:ISEKAI_APK_SIGNING_PASSWORD',
+    '--out', signed, aligned,
+  ], { env: { ...process.env, ISEKAI_APK_SIGNING_PASSWORD: password } });
+  run(apksigner, ['verify', '--verbose', signed]);
   run('unzip', ['-tq', signed]);
   await validateApkEntries(signed);
 

@@ -48,7 +48,7 @@ export function surfaceDetail(): THREE.CanvasTexture {
 
 /** Tileable tangent-space normal maps for common materials. */
 const detailCache = new Map<string, THREE.CanvasTexture>();
-export function getDetailTexture(type: 'skin' | 'fabric' | 'leather' | 'metal' | 'stone' | 'wood' | 'fur' | 'scales' | 'terrain'): THREE.CanvasTexture {
+export function getDetailTexture(type: 'skin' | 'fabric' | 'leather' | 'metal' | 'stone' | 'wood' | 'fur' | 'scales' | 'terrain' | 'water'): THREE.CanvasTexture {
   if (detailCache.has(type)) return detailCache.get(type)!;
   const c = document.createElement('canvas');
   c.width = c.height = 256;
@@ -70,7 +70,11 @@ export function getDetailTexture(type: 'skin' | 'fabric' | 'leather' | 'metal' |
     else if (type === 'leather') pattern = Math.sin(x * 0.08) * Math.sin(y * 0.07) * 0.14;
     else if (type === 'skin') pattern = Math.sin(x * 0.055) * Math.cos(y * 0.05) * 0.06;
     else if (type === 'metal') pattern = Math.sin(x * 0.05 + y * 0.013) * 0.18;
-    else if (type === 'terrain') pattern = Math.sin(x * 0.09 + Math.sin(y * 0.035) * 2) * 0.11 + Math.cos(y * 0.075 + Math.sin(x * 0.04) * 2) * 0.10;
+    else if (type === 'water') {
+      const u = x * Math.PI * 2 / 256, v = y * Math.PI * 2 / 256;
+      pattern = Math.sin(3 * u + 8 * v + 1.6 * Math.sin(2 * u - 3 * v)) * 0.36
+        + Math.sin(7 * u - 5 * v) * 0.19;
+    } else if (type === 'terrain') pattern = Math.sin(x * 0.09 + Math.sin(y * 0.035) * 2) * 0.11 + Math.cos(y * 0.075 + Math.sin(x * 0.04) * 2) * 0.10;
     height[y * 256 + x] = pattern + grain + pores;
   }
   const image = g.createImageData(256, 256);

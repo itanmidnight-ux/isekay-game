@@ -1,23 +1,43 @@
 import { spawn } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { createServer } from 'node:http';
 
+const profile = await mkdtemp('/tmp/isekai-smoke-');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const gameUrl = process.env.GAME_URL || 'http://127.0.0.1:8898/index.html';
-const server = process.env.GAME_URL ? undefined : spawn('python3', ['-m', 'http.server', '8898', '--bind', '127.0.0.1', '--directory', 'dist'], { stdio: 'ignore' });
+let gameUrl = process.env.GAME_URL;
+let server;
+if (!gameUrl) {
+  const html = await readFile('dist/index.html');
+  const manifest = await readFile('dist/manifest.webmanifest');
+  server = createServer((request, response) => {
+    if (request.url === '/index.html') response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
+    else if (request.url === '/manifest.webmanifest') response.writeHead(200, { 'Content-Type': 'application/manifest+json' }).end(manifest);
+    else response.writeHead(404).end();
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  gameUrl = `http://127.0.0.1:${server.address().port}/index.html`;
+}
 const chrome = spawn(process.env.CHROME_BIN || 'chromium', [
   '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-features=Vulkan', '--ignore-gpu-blocklist', '--enable-webgl',
-  '--use-gl=angle', '--use-angle=gl-egl', '--remote-debugging-port=9223', '--user-data-dir=/tmp/opencode/isekai-smoke-profile',
+  '--use-gl=angle', '--use-angle=gl-egl', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
   '--window-size=960,540', 'about:blank',
 ], { stdio: 'ignore' });
-const cleanup = () => { try { chrome.kill(); } catch {} try { server?.kill(); } catch {} };
+const cleanup = () => { try { chrome.kill(); } catch {} try { server?.close(); } catch {} };
 process.on('exit', cleanup);
 
 let ws;
 try {
   let pages;
   for (let i = 0; i < 60; i++) {
-    try { pages = await (await fetch('http://127.0.0.1:9223/json')).json(); break; } catch { await sleep(250); }
+    try {
+      const [port] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n');
+      pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      break;
+    } catch { await sleep(250); }
   }
   if (!pages) throw new Error('CDP no disponible');
   const page = pages.find(p => p.type === 'page');
@@ -89,48 +109,98 @@ try {
   await evaluate(`document.querySelector('[aria-label="Abrir menú"]').click()`);
   await waitFor(`[...document.querySelectorAll('.mui-sheet button')].some(b => b.textContent.trim() === 'Guardar partida')`);
   await evaluate(`[...document.querySelectorAll('.mui-sheet button')].find(b => b.textContent.trim() === 'Guardar partida').click()`);
-  await waitFor(`document.querySelector('[data-slot="1"]')`);
-  await evaluate(`document.querySelector('[data-slot="1"]').click()`);
-  await sleep(1200);
-  results.saved = await evaluate(`document.body.innerText.includes('Partida guardada en ranura 1')`);
+  await waitFor(`document.body.innerText.includes('Partida guardada en ranura 1')`);
+  results.saved = true;
 
-  // Coloca una copia de la partida junto a la primera guarida y recarga.
-  results.repositioned = await evaluate(`(async () => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('isekai_eternal', 2); r.onsuccess = () => res(r.result); r.onerror = rej; });
-    const slot = await new Promise((res, rej) => { const r = db.transaction('saves','readonly').objectStore('saves').get('slot_1'); r.onsuccess = () => res(r.result); r.onerror = rej; });
-    if (!slot) return false;
-    slot.data.position = [230, 0, -188.2]; slot.data.hp = 9999;
-    let hash = 0x811c9dc5;
-    const serialized = JSON.stringify(slot.data);
-    for (let i = 0; i < serialized.length; i++) { hash ^= serialized.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
-    slot.checksum = (hash >>> 0).toString(16).padStart(8, '0');
-    await new Promise((res, rej) => { const tx = db.transaction('saves','readwrite'); tx.objectStore('saves').put(slot, 'slot_1'); tx.oncomplete = res; tx.onerror = rej; });
-    return true;
-  })()`);
-  await send('Page.reload', { ignoreCache: true });
-  await waitFor(`document.querySelector('[data-a="load"]') && document.getElementById('boot').style.display === 'none'`, 60000);
-  await evaluate(`document.querySelector('[data-a="load"]').click()`);
-  await waitFor(`document.body.classList.contains('in-game')`, 60000);
-  await sleep(800);
+  const loadAt = async (position, rotation) => {
+    await evaluate(`(async () => {
+      const db = await new Promise((res, rej) => {
+        const r = indexedDB.open('isekai_eternal', 2);
+        r.onsuccess = () => res(r.result); r.onerror = rej;
+      });
+      const slot = await new Promise((res, rej) => {
+        const r = db.transaction('saves','readonly').objectStore('saves').get('slot_1');
+        r.onsuccess = () => res(r.result); r.onerror = rej;
+      });
+      if (!slot) throw new Error('Falta el guardado de la prueba');
+      if (!slot.data && slot.codec === 'gzip') {
+        const stream = new Blob([slot.payload]).stream().pipeThrough(new DecompressionStream('gzip'));
+        slot.data = await new Response(stream).json();
+        delete slot.codec;
+        delete slot.payload;
+      }
+      slot.data.position = ${JSON.stringify(position)};
+      slot.data.rotation = ${rotation};
+      slot.data.hp = 9999;
+      let hash = 0x811c9dc5;
+      const serialized = JSON.stringify(slot.data);
+      for (let i = 0; i < serialized.length; i++) { hash ^= serialized.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
+      slot.checksum = (hash >>> 0).toString(16).padStart(8, '0');
+      await new Promise((res, rej) => {
+        const tx = db.transaction('saves','readwrite');
+        tx.objectStore('saves').put(slot, 'autosave');
+        tx.oncomplete = res; tx.onerror = rej;
+      });
+      db.close();
+    })()`);
+    await send('Page.reload', { ignoreCache: true });
+    await waitFor(`document.querySelector('[data-a="load"]') && document.getElementById('boot').style.display === 'none'`, 60000);
+    await evaluate(`document.querySelector('[data-a="load"]').click()`);
+    await waitFor(`document.body.classList.contains('in-game')`, 60000);
+  };
+  const interactButton = '[data-upad-id="interact"]';
+  const interactLabel = `document.querySelector('${interactButton}')?.getAttribute('aria-label')`;
+  const touchInteract = async () => {
+    const touchPoint = await evaluate(`(() => {
+      const bounds = document.querySelector('${interactButton}').getBoundingClientRect();
+      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    })()`);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchPoint] });
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+
+  // Entrada occidental del gremio de Aldoria, de frente a la puerta.
+  await loadAt([15.4, 0, 13], Math.PI / 2);
+  await waitFor(`${interactLabel} === 'Abrir puerta'`);
+  await touchInteract();
+  await waitFor(`${interactLabel}?.startsWith('Entrar en Gremio')`);
+  await touchInteract();
+  await waitFor(`${interactLabel} === 'Abrir puerta de salida'`);
+  await touchInteract();
+  await waitFor(`${interactLabel} === 'Salir al mundo abierto'`);
+  await touchInteract();
+  await waitFor(`${interactLabel}?.startsWith('Entrar en Gremio')`);
+  results.guildDoorRoundTrip = true;
+
+  await loadAt([230, 0, -188.2], Math.PI);
+  await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`);
   results.dungeonEntranceLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
-  await evaluate(`document.querySelector('[data-upad-id="interact"]').click()`);
+  await touchInteract();
   await waitFor(`document.body.innerText.includes('Cueva de los Lobos · Piso 1/3')`, 15000);
   results.dungeonEntered = true;
   await sleep(2000);
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile('/tmp/opencode/isekai-dungeon.png', Buffer.from(shot.data, 'base64'));
-  await sleep(500);
+  // El portal de salida está al oeste del punto de entrada.
+  const moveLeft = { key: 'a', code: 'KeyA' };
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', ...moveLeft });
+  try {
+    await waitFor(`${interactLabel} === 'Salir de la mazmorra'`, 15000);
+  } finally {
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...moveLeft });
+  }
   results.dungeonExitLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
-  await evaluate(`document.querySelector('[data-upad-id="interact"]').click()`);
-  await waitFor(`!document.body.innerText.includes('Cueva de los Lobos · Piso 1/3')`, 15000);
+  await touchInteract();
+  await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`, 15000);
   results.dungeonExited = true;
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
-  if (!results.skillSelectionStable || !results.saved || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  if (!results.skillSelectionStable || !results.saved || !results.guildDoorRoundTrip || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;
 } finally {
   try { ws?.close(); } catch {}
   cleanup();
+  await rm(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
 }

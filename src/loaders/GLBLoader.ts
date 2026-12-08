@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -22,6 +23,11 @@ export interface GLBAssetConfig {
 }
 
 const gltfLoader = new GLTFLoader();
+// Vite embeds these URLs in the standalone build. Android's file origin and
+// offline browsers can load them without fetching from the filesystem.
+const modelUrls = import.meta.env ? import.meta.glob<string>('/assets/*/exports/*.glb', {
+  eager: true, query: '?inline', import: 'default',
+}) : {};
 
 const cache = new Map<string, LoadedGLB>();
 const pending = new Map<string, Promise<LoadedGLB>>();
@@ -34,7 +40,7 @@ export async function loadGLB(config: GLBAssetConfig): Promise<LoadedGLB> {
   }
   let task = pending.get(cacheKey);
   if (!task) {
-    task = gltfLoader.loadAsync(config.path).then(gltf => {
+    task = gltfLoader.loadAsync(modelUrls[`/${config.path}`] ?? config.path).then(gltf => {
       const scene = gltf.scene;
       scene.traverse(node => {
         const mesh = node as THREE.Mesh;

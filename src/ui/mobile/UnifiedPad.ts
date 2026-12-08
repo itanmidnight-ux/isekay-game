@@ -207,7 +207,7 @@ export class UnifiedPad {
     try { btn.setPointerCapture(ev.pointerId); } catch { }
     btn.classList.add('pressed');
     btn.setAttribute('aria-pressed', 'true');
-    this.held.set(id, Date.now());
+    this.held.set(id, ev.pointerId);
     onAction(hold);
     if (hold) {
       this.heldReleases.set(id, () => onAction(false));
