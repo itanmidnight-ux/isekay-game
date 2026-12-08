@@ -3426,8 +3426,10 @@ class Game {
   }
 }
 
+const auditTier = new URLSearchParams(window.location.search).get('quality-audit');
+if (auditTier === 'low' || auditTier === 'medium' || auditTier === 'high' || auditTier === 'ultra') settings.quality = auditTier;
 const game = new Game();
-if (new URLSearchParams(window.location.search).has('quality-audit')) {
+if (auditTier !== null) {
   Object.assign(window, {
     qualityAuditRegions: () => REGIONS.map(({ id, center }) => ({ id, center })),
     qualityAuditView: (x: number, z: number, yaw: number, hour: number) => {
@@ -3445,7 +3447,7 @@ if (new URLSearchParams(window.location.search).has('quality-audit')) {
       const debug = gl.getExtension('WEBGL_debug_renderer_info');
       return {
         ...auditVisibleMeshes(game.scene, game.camera),
-        fps: game.fps, calls: game.renderer.info.render.calls,
+        tier: settings.quality, fps: game.fps, calls: game.renderer.info.render.calls,
         triangles: game.renderer.info.render.triangles,
         ratio: game.renderer.getPixelRatio(),
         renderer: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) as string,

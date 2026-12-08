@@ -85,7 +85,7 @@ try {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const measureQuality = process.env.ISEKAI_QUALITY_AUDIT === '1';
   const targetUrl = new URL(gameUrl);
-  if (measureQuality) targetUrl.searchParams.set('quality-audit', '1');
+  if (measureQuality) targetUrl.searchParams.set('quality-audit', process.env.ISEKAI_AUDIT_TIER || '1');
   await send('Page.navigate', { url: targetUrl.href });
   await waitFor(`document.querySelector('[data-a="new"]') && document.getElementById('boot').style.display === 'none'`, 60000);
   const touch = async (selector) => {

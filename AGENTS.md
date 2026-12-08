@@ -77,4 +77,4 @@ de material incompletos. El criterio global de la fase sigue abierto.
 
 Fase 2: 15 centros regionales muestreados sin fallos PBR de superficie; el cielo usa shader.
 WebP sin pérdida: 38 mapas comprobados, 202,99 MB de texturas y APK firmado de 210,55 MB.
-Fase 3 parcial: flores instanciadas. Aldoria Alto en llvmpipe: 2,19 FPS y 1.378 llamadas.
+Fase 3 parcial: flores instanciadas, barriles y jardineras con colisión. Aldoria Medio en llvmpipe: 3,61 FPS, 979 llamadas y 42 primitivas.

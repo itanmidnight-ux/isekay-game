@@ -23,3 +23,5 @@ La primera compilación crea la clave en `android-apk/signing/isekai-demo.keysto
 El APK está pensado para instalación directa. La comprobación de empaquetado verifica el manifiesto, los recursos, DEX y la firma. La instalación, el rendimiento y los controles en Android se comprueban en un dispositivo.
 
 La validación estricta usa MB decimales y exige un APK de 750–1024 MB. Los topes son 490 MB para texturas, 310 MB para modelos y animaciones, 80 MB para audio, 40 MB para datos y shaders, 40 MB para código y 64 MB de margen. `ISEKAI_STRICT_QUALITY=1 npm run build:apk` comprueba el presupuesto del artefacto firmado.
+
+Para Google Play, el APK de instalación directa y el Android App Bundle (AAB) son entregables distintos. El módulo base del AAB tiene un límite de descarga comprimida de 200 MB. Una edición de 750–1024 MB requiere distribuir los recursos grandes en paquetes de Play Asset Delivery y probar el montaje de sus archivos en el WebView. Este repositorio genera el APK firmado para instalación directa. La publicación en Play requiere generar y probar el AAB por separado.
