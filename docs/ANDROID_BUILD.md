@@ -25,3 +25,7 @@ El APK está pensado para instalación directa. La comprobación de empaquetado 
 La validación estricta usa MB decimales y exige un APK de 750–1024 MB. Los topes son 850 MB para texturas, 90 MB para modelos y animaciones, 80 MB para audio, 40 MB para datos y shaders, 40 MB para código y 64 MB de margen. `ISEKAI_STRICT_QUALITY=1 npm run build:apk` comprueba el presupuesto del artefacto firmado.
 
 Para Google Play, el APK de instalación directa y el Android App Bundle (AAB) son entregables distintos. El módulo base del AAB tiene un límite de descarga comprimida de 200 MB. Una edición de 750–1024 MB requiere distribuir los recursos grandes en paquetes de Play Asset Delivery y probar el montaje de sus archivos en el WebView. Este repositorio genera el APK firmado para instalación directa. La publicación en Play requiere generar y probar el AAB por separado.
+
+### APK compacto para Android
+
+`ISEKAI_APK_COMPACT=1 ISEKAI_STRICT_QUALITY=1 npm run build:apk` genera `ISEKAI-compact.apk` con un presupuesto de 100–325 MB. Usa Chromium local (`CHROME_BIN` permite indicar su ruta) y Pillow para preparar los mapas de 2048 px que el perfil Ultra de Android ya generaba al cargarlos. Cada mapa se codifica como WebP sin pérdida y se compara píxel a píxel con el resultado del lienzo antes de firmar. Los mapas móviles de 1024 px, el audio y los modelos se copian directamente. Los originales de 4096 px siguen disponibles para la edición completa y la web.

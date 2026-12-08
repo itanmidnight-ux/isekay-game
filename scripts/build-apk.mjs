@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { access, chmod, cp, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { access, chmod, cp, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative, resolve } from 'node:path';
@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const android = join(root, 'android-apk');
-const output = join(root, 'ISEKAI.apk');
+const compact = process.env.ISEKAI_APK_COMPACT === '1';
+const output = join(root, compact ? 'ISEKAI-compact.apk' : 'ISEKAI.apk');
 const stagingRoot = await mkdtemp(join(tmpdir(), 'isekai-apk-'));
 const staging = join(stagingRoot, 'package');
 const unsigned = join(stagingRoot, 'unsigned.apk');
@@ -82,11 +83,20 @@ async function copyWorldDetail() {
   }
   const destination = join(staging, 'assets', 'world-detail');
   await mkdir(destination, { recursive: true });
-  for (const file of [...required, 'manifest.json']) {
+  const bake = compact && manifest.resolution > 2048;
+  const largeMaps = [];
+  for (const file of required) {
     const data = await stat(join(detail, file));
     if (!data.isFile() || data.size <= 0) throw new Error('Recurso offline incompleto: ' + file);
-    await copyFile(join(detail, file), join(destination, file));
+    if (bake && file.endsWith('.webp') && !file.endsWith('-mobile.webp')) largeMaps.push(file);
+    else await copyFile(join(detail, file), join(destination, file));
   }
+  if (bake) {
+    const { prepareAndroidTextures } = await import('./prepare-android-textures.mjs');
+    await prepareAndroidTextures(detail, destination, largeMaps);
+  }
+  if (compact) manifest.resolution = 2048;
+  await writeFile(join(destination, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   return required.map(file => 'assets/world-detail/' + file);
 }
 
@@ -213,7 +223,7 @@ try {
   }
   await validateApkEntries(signed, detailFiles);
   if (process.env.ISEKAI_STRICT_QUALITY === '1') {
-    run('python3', [join(root, 'scripts', 'quality-budget.py'), signed]);
+    run('python3', [join(root, 'scripts', 'quality-budget.py'), signed, ...(compact ? ['--compact'] : [])]);
   }
   const size = (await stat(signed)).size;
   if (size <= 100_000_000) throw new Error(`La edición offline requiere más de 100 MB. APK: ${size} bytes.`);

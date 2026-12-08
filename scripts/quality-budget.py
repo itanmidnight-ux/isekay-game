@@ -28,7 +28,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("apk", type=Path)
     parser.add_argument("--baseline", action="store_true", help="Medir sin aprobar la entrega.")
+    parser.add_argument("--compact", action="store_true", help="Validar el APK compacto de Android.")
     args = parser.parse_args()
+    minimum, maximum_total = (100, 325) if args.compact else (MIN_MB, MAX_MB)
     total = args.apk.stat().st_size
     with ZipFile(args.apk) as apk:
         entries = apk.infolist()
@@ -42,10 +44,10 @@ def main():
         print(f"{name}: {size:.2f} MB / {maximum} MB")
         if size > maximum:
             errors.append(f"{name}: supera {maximum} MB")
-    print(f"total: {total / BYTES_PER_MB:.2f} MB ({MIN_MB}–{MAX_MB} MB)")
+    print(f"total: {total / BYTES_PER_MB:.2f} MB ({minimum}–{maximum_total} MB)")
     print("Los recursos incrustados en index.html se contabilizan dentro de código.")
-    if not MIN_MB * BYTES_PER_MB <= total <= MAX_MB * BYTES_PER_MB:
-        errors.append(f"APK fuera de {MIN_MB}–{MAX_MB} MB")
+    if not minimum * BYTES_PER_MB <= total <= maximum_total * BYTES_PER_MB:
+        errors.append(f"APK fuera de {minimum}–{maximum_total} MB")
     for error in errors:
         print(f"INCUMPLE: {error}")
     if errors and not args.baseline:
