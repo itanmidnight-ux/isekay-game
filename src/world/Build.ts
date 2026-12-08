@@ -606,10 +606,19 @@ export function fountain(stone = 0x9a9690): THREE.Group {
   const waterParts: Part[] = [];
   waterParts.push(cyl(1.72, 1.72, 0.08, 12, 0, 0.69, 0, 0x68cde8));
   waterParts.push(cyl(0.72, 0.72, 0.07, 10, 0, 2.29, 0, 0x8be0f2));
-  waterParts.push(cyl(0.035, 0.055, 1.05, 6, 0, 1.66, 0, 0xa4e8f5));
   const water = mergedMesh(waterParts, new THREE.MeshStandardMaterial({ color: 0x72d6ed, transparent: true, opacity: 0.82, roughness: 0.12, metalness: 0.12 }));
   water.castShadow = false;
   g.add(water);
+  const droplets = new THREE.BufferGeometry();
+  const vertices = new THREE.BufferAttribute(new Float32Array(36 * 3), 3);
+  vertices.setUsage(THREE.DynamicDrawUsage);
+  droplets.setAttribute('position', vertices);
+  droplets.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.8, 0), 2.4);
+  const jets = new THREE.Points(droplets, new THREE.PointsMaterial({
+    color: 0xa2d9e8, size: 0.042, transparent: true, opacity: 0.82, depthWrite: false,
+  }));
+  jets.name = 'fountain-spray';
+  g.add(jets);
   return g;
 }
 
@@ -908,7 +917,7 @@ export function windmill(stone: number, roof: number, wood: number): Built {
   const bladeMesh = mergedMesh(blades, surfaceMaterial());
   rotor.add(bladeMesh);
   group.add(rotor);
-  group.userData.spin = rotor;
+  rotor.name = 'windmill-rotor';
   return { group, colliders: [{ x: 0, z: 0, hw: 2.9, hd: 2.9 }] };
 }
 
@@ -937,7 +946,7 @@ export function watermill(stone: number, roof: number, wood: number): Built {
   const wheelMesh = mergedMesh(wheelParts, surfaceMaterial());
   wheel.add(wheelMesh);
   group.add(wheel);
-  group.userData.spin = wheel;
+  wheel.name = 'watermill-wheel';
   return { group, colliders: [{ x: 0, z: 0, hw: 3.4, hd: 2.9 }] };
 }
 

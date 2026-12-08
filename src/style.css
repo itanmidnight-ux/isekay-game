@@ -615,3 +615,28 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 @media (prefers-reduced-motion: reduce) {
   .rpg-lobby .rpg-panel { animation: none; }
 }
+
+.rpg-character-creation {
+  background: linear-gradient(110deg, #0b1416ed, #0f211ad9), url('../assets/UI/aldoria-lobby.webp') center / cover;
+}
+.rpg-character-creation .rpg-panel {
+  background: linear-gradient(145deg, #142421, #111b1d);
+  border-color: #7c7456;
+  color: #f0e9da;
+}
+.rpg-character-creation .rpg-point-card,
+.rpg-character-creation .rpg-pool,
+.rpg-character-creation .rpg-details { background: #1a2927; border-color: #485d55; }
+.rpg-character-creation .rpg-pool-grid { grid-template-columns: 1fr; }
+.rpg-character-creation .rpg-pool > p, .rpg-character-creation .rpg-details > p { color: #c6c9bc; padding: 0 12px 9px; }
+.rpg-character-creation .rpg-skill-card { background: #182421; border-color: #435c51; min-height: 88px; }
+.rpg-character-creation .rpg-skill-card.is-selected { background: #383225; border-color: #e7bd70; }
+.rpg-character-creation .rpg-skill-copy b { font-size: .88rem; white-space: normal; }
+.rpg-character-creation .rpg-skill-copy small { font-size: .67rem; white-space: normal; }
+.rpg-character-creation .rpg-skill-copy > span { font-size: .69rem; color: #c9d0c4; }
+.rpg-character-creation article.rpg-skill-card { cursor: default; }
+.rpg-character-creation article.rpg-skill-card:hover { transform: none; filter: none; }
+
+.rpg-character-creation .rpg-creator-actions { background: linear-gradient(180deg, #111b1d10, #111b1d 30%); }
+.rpg-character-creation .rpg-creator-actions .rpg-btn--primary { background: #ad905b; color: #151914; border-color: #d4b983; }
+.rpg-character-creation .rpg-creator-actions .rpg-btn--ghost { background: #253633; border-color: #5f7569; }

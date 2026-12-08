@@ -84,6 +84,7 @@ export class World {
   private previousPosition = { x: NaN, z: NaN };
   private lastTownVisibility = { x: NaN, z: NaN };
   private lampLevel = 0;
+  private townMotion = new Map<string, { wind: THREE.Object3D[]; wheels: THREE.Object3D[]; fountains: THREE.Points[] }>();
   private townLights = new Map<string, THREE.PointLight[]>();
   private dungeonLandmarks = new Map<string, { group: THREE.Group; x: number; z: number }>();
   private roadSegments: { a: THREE.Vector2; b: THREE.Vector2 }[] = [];
@@ -128,7 +129,14 @@ export class World {
       built.group.visible = false;
       this.group.add(built.group);
       const lights: THREE.PointLight[] = [];
-      built.group.traverse(o => { if (o instanceof THREE.PointLight) lights.push(o); });
+      const motion = { wind: [] as THREE.Object3D[], wheels: [] as THREE.Object3D[], fountains: [] as THREE.Points[] };
+      built.group.traverse(object => {
+        if (object instanceof THREE.PointLight) lights.push(object);
+        else if (object.name === 'windmill-rotor') motion.wind.push(object);
+        else if (object.name === 'watermill-wheel') motion.wheels.push(object);
+        else if (object instanceof THREE.Points && object.name === 'fountain-spray') motion.fountains.push(object);
+      });
+      this.townMotion.set(spec.id, motion);
       this.townLights.set(spec.id, lights);
       for (const c of built.instance.colliders) {
         if (c.gateId !== undefined) {
@@ -507,8 +515,28 @@ export class World {
     }
   }
 
-  updateWaterAnimation(seconds: number) {
+  updateWaterAnimation(seconds: number, x: number, z: number) {
     if (this.settings.quality !== 'low') animateWater(seconds);
+    for (const [id, place] of this.towns) {
+      if (!place.instance.group.visible) continue;
+      const motion = this.townMotion.get(id);
+      if (!motion) continue;
+      const nearby = Math.hypot(place.center.x - x, place.center.z - z) < place.radius + 24;
+      for (const rotor of motion.wind) rotor.rotation.z = (seconds * 0.55 + Math.sin(seconds * 0.29) * 0.22) % (Math.PI * 2);
+      for (const wheel of motion.wheels) wheel.rotation.x = -seconds * 0.72 % (Math.PI * 2);
+      for (const fountain of motion.fountains) {
+        fountain.visible = nearby;
+        if (!nearby) continue;
+        const vertices = fountain.geometry.getAttribute('position') as THREE.BufferAttribute;
+        for (let i = 0; i < vertices.count; i++) {
+          const angle = Math.floor(i / 6) * Math.PI / 3;
+          const t = (seconds * 0.95 + i % 6 / 6) % 1;
+          const distance = t * 1.25;
+          vertices.setXYZ(i, Math.cos(angle) * distance, 2.34 + 1.05 * t - 2.67 * t * t, Math.sin(angle) * distance);
+        }
+        vertices.needsUpdate = true;
+      }
+    }
   }
 
   private updateWaterBodies(playerX: number, playerZ: number) {

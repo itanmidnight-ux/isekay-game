@@ -148,6 +148,7 @@ export class GameUI {
   render() {
     const s = this.state;
     this.dialog.classList.toggle('rpg-lobby', s.screen === 'title');
+    this.dialog.classList.toggle('rpg-character-creation', s.screen === 'creator' || s.screen === 'reincarnation');
     if (s.screen !== 'loading' && this.loadingTimer !== null) {
       clearInterval(this.loadingTimer);
       this.loadingTimer = null;
@@ -304,49 +305,15 @@ export class GameUI {
     const c = this.state.creator;
     const points = creatorPointsLeft(c);
     const basicUsed = BASIC_SKILL_POINTS - points.basic;
-    const advancedUsed = ADVANCED_SKILL_POINTS - points.advanced;
     const affinity = ELEMENTS[c.affinity];
     const specialization = this.creatorSpecialization(c.skills);
     const previewStyle = `--avatar-hair:${safeCssColor(c.appearance.hairColor, '#292238')};--avatar-eyes:${safeCssColor(c.appearance.eyeColor, '#59a9ff')};--avatar-outfit:${safeCssColor(c.appearance.outfitColor, '#445a8a')};--avatar-skin:${safeCssColor(c.appearance.skin, '#efbea0')}`;
-
-    // Resumen de la guerra (lobby)
-    const warSummary = `
-      <section class="rpg-war-summary">
-        <span class="rpg-eyebrow">El conflicto eterno</span>
-        <h3>Tres bandos, un destino</h3>
-        <div class="rpg-faction-grid">
-          <article class="rpg-faction rpg-faction--humans">
-            <span class="rpg-faction-icon">🛡</span>
-            <strong>Humanos</strong>
-            <small>Reino de Aldoria · Orden y acero</small>
-            <span class="rpg-faction-leader">Rey Aldric</span>
-          </article>
-          <article class="rpg-faction rpg-faction--beasts">
-            <span class="rpg-faction-icon">🐺</span>
-            <strong>Bestias</strong>
-            <small>Fangoria · Instinto y garra</small>
-            <span class="rpg-faction-leader">Señor Fenrir</span>
-          </article>
-          <article class="rpg-faction rpg-faction--demons">
-            <span class="rpg-faction-icon">👿</span>
-            <strong>Demonios</strong>
-            <small>Ciudad Ceniza · Caos y llama</small>
-            <span class="rpg-faction-leader">Señor Demonio</span>
-          </article>
-        </div>
-      </section>
-    `;
 
     const card = this.panel(`
       <header class="rpg-creator-header">
         <div><span class="rpg-eyebrow">Creación del personaje</span><h2>Forja tu destino</h2></div>
         <p>Elige dos habilidades iniciales; aprende las demás durante tu aventura.</p>
       </header>
-      ${warSummary}
-      <div class="rpg-point-grid" aria-label="Puntos de habilidad disponibles">
-        <section class="rpg-point-card rpg-point-card--basic"><div><span>Habilidades básicas</span><small>Fundamentos de combate y supervivencia</small></div><strong>${basicUsed}<i>/${BASIC_SKILL_POINTS}</i></strong><span class="rpg-point-bar"><i style="width:${Math.min(100, basicUsed / BASIC_SKILL_POINTS * 100)}%"></i></span></section>
-        <section class="rpg-point-card rpg-point-card--advanced"><div><span>Especialización</span><small>Se aprende subiendo de nivel</small></div><strong>${advancedUsed}<i>/${ADVANCED_SKILL_POINTS}</i></strong><span class="rpg-point-bar"><i style="width:${ADVANCED_SKILL_POINTS ? Math.min(100, advancedUsed / ADVANCED_SKILL_POINTS * 100) : 0}%"></i></span></section>
-      </div>
       <div class="rpg-creator-layout">
         <aside class="rpg-character-summary">
           <div class="rpg-character-preview" data-creator-preview style="${previewStyle}">
@@ -378,15 +345,15 @@ export class GameUI {
         <section class="rpg-creator-main">
           <div class="rpg-pool-grid">
             <section class="rpg-pool">
-              <header><div><span class="rpg-eyebrow">Pool básico</span><h3>Fundamentos</h3></div><b>${basicUsed}/${BASIC_SKILL_POINTS}</b></header>
-              <p>Cada habilidad cuesta 1 punto. Tus elecciones iniciales definen el comienzo, no toda tu build.</p>
+              <header><div><h3>Habilidades iniciales</h3></div><b aria-live="polite">${basicUsed}/${BASIC_SKILL_POINTS}</b></header>
+              <p>Elige hasta dos habilidades. Podrás ampliar tu repertorio durante la aventura.</p>
               <div id="creator-basic-skills" class="rpg-skill-list"></div>
             </section>
-            <section class="rpg-pool rpg-pool--advanced">
-              <header><div><span class="rpg-eyebrow">Pool avanzado</span><h3>Especialización</h3></div><b>${advancedUsed}/${ADVANCED_SKILL_POINTS}</b></header>
-              <p>Las habilidades de alto nivel se desbloquean al progresar y cuestan puntos de habilidad obtenidos en la aventura.</p>
+            <details class="rpg-details rpg-pool--advanced">
+              <summary>Consultar habilidades avanzadas</summary>
+              <p>Se aprenden al subir de nivel durante la aventura.</p>
               <div id="creator-advanced-skills" class="rpg-skill-list"></div>
-            </section>
+            </details>
           </div>
           <label class="rpg-secret-gift">
             <input id="creator-sealed-gift" type="checkbox" ${c.sealedGift ? 'checked' : ''}>
@@ -410,7 +377,10 @@ export class GameUI {
     });
     this.refreshCreatorSummary(card, c);
     this.renderCreatorSkillPool(card.querySelector('#creator-basic-skills')!, BASIC_SKILL_POOL, false);
-    this.renderCreatorSkillPool(card.querySelector('#creator-advanced-skills')!, ADVANCED_SKILL_POOL, true);
+    const codex = card.querySelector<HTMLElement>('#creator-advanced-skills')!;
+    codex.closest('details')?.addEventListener('toggle', () => {
+      if (!codex.children.length) this.renderCreatorSkillPool(codex, ADVANCED_SKILL_POOL, true);
+    });
 
     const refresh = () => this.refreshCreatorSummary(card, c);
     const bindRange = (id: string, key: 'build' | 'height' | 'age') => card.querySelector('#' + id)?.addEventListener('input', (event: any) => {
@@ -447,18 +417,19 @@ export class GameUI {
     pool.forEach(skill => {
       const selected = c.skills.includes(skill.id);
       const school = SCHOOLS.find(candidate => candidate.key === skill.school);
-      const button = document.createElement('button');
-      button.type = 'button';
+      const button = advanced ? document.createElement('article') : document.createElement('button');
+      if (button instanceof HTMLButtonElement) button.type = 'button';
       button.className = `rpg-skill-card ${selected ? 'is-selected' : ''}`;
-      button.disabled = advanced && ADVANCED_SKILL_POINTS === 0 && !selected;
-      button.dataset.skill = skill.id;
-      button.setAttribute('aria-pressed', String(selected));
+      if (!advanced) {
+        button.dataset.skill = skill.id;
+        button.setAttribute('aria-pressed', String(selected));
+      }
       button.style.setProperty('--school-color', school?.color ?? '#a78bfa');
       const elem = elemIcon(skill.element);
       const schoolName = SCHOOL_NAMES[skill.school] ?? school?.name ?? skill.school;
-      const meta = `${elem} ${schoolName} · ${skill.mana} maná · ${skill.cooldown.toFixed(1)}s cd · Nv ${skill.reqLevel}`;
-      button.innerHTML = `<span class="rpg-skill-icon">${skill.icon}</span><span class="rpg-skill-copy"><b>${escapeHtml(skill.name)}</b><small>${escapeHtml(meta)}</small><span>${escapeHtml(skill.desc)}</span><em>${selected ? 'Seleccionada' : '1 punto'}</em></span>`;
-      button.addEventListener('click', () => {
+      const meta = `${elem} ${schoolName} · ${skill.mana} maná · ${skill.cooldown.toFixed(1)} s`;
+      button.innerHTML = `<span class="rpg-skill-icon">${skill.icon}</span><span class="rpg-skill-copy"><b>${escapeHtml(skill.name)}</b><small>${escapeHtml(meta)}</small><span>${escapeHtml(skill.desc)}</span><em>${advanced ? 'Nivel ' + skill.reqLevel : selected ? 'Seleccionada' : '1 punto'}</em></span>`;
+      if (!advanced) button.addEventListener('click', () => {
         if (c.skills.includes(skill.id)) {
           c.skills = c.skills.filter(id => id !== skill.id);
         } else {
@@ -489,8 +460,7 @@ export class GameUI {
     const c = this.state.creator;
     const left = creatorPointsLeft(c);
     const basicUsed = BASIC_SKILL_POINTS - left.basic;
-    const advancedUsed = ADVANCED_SKILL_POINTS - left.advanced;
-    panel.querySelectorAll<HTMLButtonElement>('.rpg-skill-card').forEach(button => {
+    panel.querySelectorAll<HTMLButtonElement>('button.rpg-skill-card').forEach(button => {
       const id = button.dataset.skill!;
       const def = SKILLS.find(skill => skill.id === id);
       const selected = c.skills.includes(id);
@@ -499,17 +469,8 @@ export class GameUI {
       const em = button.querySelector('em');
       if (em && def) em.textContent = `${selected ? 'Seleccionada' : '1 punto'} · Nv ${def.reqLevel}`;
     });
-    const basicStrong = panel.querySelector('.rpg-point-card--basic strong');
-    const advancedStrong = panel.querySelector('.rpg-point-card--advanced strong');
-    if (basicStrong) basicStrong.innerHTML = `${basicUsed}<i>/${BASIC_SKILL_POINTS}</i>`;
-    if (advancedStrong) advancedStrong.innerHTML = `${advancedUsed}<i>/${ADVANCED_SKILL_POINTS}</i>`;
-    const basicBar = panel.querySelector<HTMLElement>('.rpg-point-card--basic .rpg-point-bar i');
-    const advancedBar = panel.querySelector<HTMLElement>('.rpg-point-card--advanced .rpg-point-bar i');
-    if (basicBar) basicBar.style.width = `${Math.min(100, basicUsed / BASIC_SKILL_POINTS * 100)}%`;
-    if (advancedBar) advancedBar.style.width = `${ADVANCED_SKILL_POINTS ? Math.min(100, advancedUsed / ADVANCED_SKILL_POINTS * 100) : 0}%`;
     const poolHeaders = panel.querySelectorAll('.rpg-pool > header > b');
     if (poolHeaders[0]) poolHeaders[0].textContent = `${basicUsed}/${BASIC_SKILL_POINTS}`;
-    if (poolHeaders[1]) poolHeaders[1].textContent = `${advancedUsed}/${ADVANCED_SKILL_POINTS}`;
     const specialization = panel.querySelector('[data-summary-specialization]');
     if (specialization) specialization.textContent = this.creatorSpecialization(c.skills);
   }

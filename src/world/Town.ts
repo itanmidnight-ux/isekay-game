@@ -844,6 +844,7 @@ export class Town {
         const millY = groundY(waterMillX, waterMillZ);
         mill.group.position.set(waterMillX, millY, waterMillZ);
         group.add(mill.group);
+        colliders.push({ x: waterMillX + 3.75, z: waterMillZ, hw: 0.46, hd: 1.81 });
         colliders.push({ x: waterMillX, z: waterMillZ, hw: 3.5, hd: 3.0 });
         const channelX = waterMillX + 3.75;
         const waterColor = spec.style === 'demon' ? 0x8f2635 : spec.style === 'snow' ? 0x9fddec : 0x4f9db8;

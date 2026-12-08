@@ -425,7 +425,9 @@ export class MobileUI {
 
   update(dt: number) {
     if (!this.gameplayVisible) return;
-    this.root.classList.toggle('mui-overlay-open', this.controlsBlocked);
+    const blocked = this.controlsBlocked;
+    this.root.classList.toggle('mui-overlay-open', blocked);
+    this.touchLayerEl.inert = blocked || !this.touchVisible;
     this.unifiedPad.update(dt);
     // Minimap no se muestra en HUD, solo en panel de mapa
 
@@ -596,6 +598,9 @@ export class MobileUI {
   setGameplayVisible(visible: boolean) {
     this.gameplayVisible = visible;
     this.root.classList.toggle('mui-hud-hidden', !visible);
+    this.touchLayerEl.hidden = !visible;
+    this.touchLayerEl.inert = !visible || !this.touchVisible || this.controlsBlocked;
+    this.touchLayerEl.setAttribute('aria-hidden', String(!visible || !this.touchVisible));
     if (!visible) { this.setSprintActive(false); this.panels.close(); this.hideDialogue(); this.joystick.reset(); this.unifiedPad.reset(); this.lookPointerId = null; }
   }
   isGameplayVisible(): boolean { return this.gameplayVisible; }
@@ -604,6 +609,8 @@ export class MobileUI {
     this.touchVisible = visible;
     document.body.classList.toggle('mui-touch-mode', visible);
     this.touchLayerEl.classList.toggle('hidden', !visible);
+    this.touchLayerEl.inert = !visible || !this.gameplayVisible || this.controlsBlocked;
+    this.touchLayerEl.setAttribute('aria-hidden', String(!visible || !this.gameplayVisible));
     this.joystick.setVisible(visible);
     this.unifiedPad.setVisible?.(visible);
   }

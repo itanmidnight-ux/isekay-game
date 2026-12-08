@@ -844,7 +844,7 @@ class Game {
       this.updateNpcCombatAndServices(dt);
       this.life?.update(dt, p.root.position);
       if (!this.interiors.current) {
-        this.world.updateWaterAnimation(this.gameTime);
+        this.world.updateWaterAnimation(this.gameTime, p.root.position.x, p.root.position.z);
         this.doors.updateVisual(dt, p.root.position, p.root.rotation.y);
       }
     } else {

@@ -88,8 +88,9 @@ try {
   };
 
   const results = {};
-  results.lobbyHidesCombat = await evaluate(`document.querySelector('[data-upad-id="attack"]').getBoundingClientRect().width === 0
-    || getComputedStyle(document.querySelector('[data-upad-id="attack"]')).visibility === 'hidden'`);
+  const combatHidden = `document.querySelector('.mui-touch').hidden && document.querySelector('.mui-touch').inert
+    && document.querySelector('[data-upad-id="attack"]').getBoundingClientRect().width === 0`;
+  results.lobbyHidesCombat = await evaluate(combatHidden);
   results.title = await evaluate(`document.querySelector('.rpg-game-title')?.textContent`);
 
   await mkdir('/tmp/opencode', { recursive: true });
@@ -98,19 +99,29 @@ try {
   await writeFile('/tmp/opencode/isekai-lobby.png', Buffer.from(lobbyShot.data, 'base64'));
   await evaluate(`document.querySelector('[data-a="new"]').click()`);
   await waitFor(`document.querySelector('[data-a="continue"]')`);
+  results.introHidesCombat = await evaluate(combatHidden);
   await evaluate(`document.querySelector('[data-a="continue"]').click()`);
   await waitFor(`document.querySelector('[data-a="next"]')`);
+  results.reincarnationHidesCombat = await evaluate(combatHidden);
   await evaluate(`document.querySelector('[data-a="next"]').click()`);
   await waitFor(`document.querySelector('#creator-basic-skills .rpg-skill-card')`);
+  results.creatorHidesCombat = await evaluate(combatHidden);
   results.skillSelectionStable = await evaluate(`(() => {
     const b = document.querySelectorAll('#creator-basic-skills .rpg-skill-card')[1];
     b.dataset.smokeStable = 'yes'; b.click();
     return document.querySelectorAll('#creator-basic-skills .rpg-skill-card')[1].dataset.smokeStable === 'yes'
       && b.getAttribute('aria-pressed') === 'true';
   })()`);
+  await evaluate(`document.querySelector('details.rpg-pool--advanced summary').click()`);
+  await waitFor(`document.querySelector('#creator-advanced-skills article.rpg-skill-card')`);
+  results.advancedIsReference = await evaluate(`!document.querySelector('#creator-advanced-skills button')`);
+  await evaluate(`document.querySelector('details.rpg-pool--advanced summary').click()`);
+  const creatorShot = await send('Page.captureScreenshot', { format: 'png' });
+  await writeFile('/tmp/opencode/isekai-creator.png', Buffer.from(creatorShot.data, 'base64'));
   await evaluate(`document.querySelector('[data-a="start"]').click()`);
   await waitFor(`document.body.classList.contains('in-game') && document.querySelector('[data-upad-id="attack"]')`, 60000);
   results.gameStarted = true;
+  await waitFor(`!document.querySelector('.mui-touch').hidden && !document.querySelector('.mui-touch').inert`);
   await sleep(1500);
   const townShot = await send('Page.captureScreenshot', { format: 'png' });
   const screenshotPath = '/tmp/opencode/isekai-town.png';
@@ -128,6 +139,7 @@ try {
   await evaluate(`document.querySelector('[aria-label="Abrir mapa mundial"]').click()`);
   await waitFor(`document.querySelector('.mui-map-canvas')?.getContext('2d').getImageData(200, 200, 1, 1).data[3] === 255`);
   await evaluate(`document.querySelector('[aria-label="Centrar en jugador"]').click()`);
+  await waitFor(`document.querySelector('.mui-touch').inert`);
   results.mapCenter = await evaluate(`document.querySelector('.mui-map-zoom-value')?.textContent === '200%'`);
   await evaluate(`document.querySelector('[aria-label="Ver todo el mundo"]').click()`);
   const mapShot = await send('Page.captureScreenshot', { format: 'png' });
@@ -226,7 +238,7 @@ try {
   results.dungeonExited = true;
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
-  if (!results.lobbyHidesCombat || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  if (!results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;

@@ -117,6 +117,7 @@
 }
 
 /* Capa de juego oculta (lobby, creación, carga) */
+.mui-touch[hidden] { display: none !important; }
 .mui-root.mui-hud-hidden .mui-vitals,
 .mui-root.mui-hud-hidden .mui-topright,
 .mui-root.mui-hud-hidden .mui-compass,

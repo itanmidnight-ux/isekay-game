@@ -223,7 +223,7 @@ export class Enemy {
       this.runtime.useGLBAnimation = true;
       this.runtime.glbAnimations = glb.animations;
       this.runtime.glbModel = glb.scene;
-      playAnimation(glb.mixer, glb.animations, 'Idle');
+      this.runtime.currentAction = playAnimation(glb.mixer, glb.animations, 'Idle') ?? undefined;
     }
     // Hide procedural visual
     this.runtime.visual.visible = false;
@@ -922,9 +922,19 @@ export class Enemy {
         hurt: 'Hit',
         dead: 'Death',
       };
-      const targetAnim = stateAnimMap[r.state];
-      if (targetAnim && r.currentAction?.getClip().name !== targetAnim) {
-        r.currentAction = playAnimation(r.mixer, r.glbAnimations, targetAnim, targetAnim === 'Death' ? THREE.LoopOnce : THREE.LoopRepeat, 0.15) ?? undefined;
+      const name = stateAnimMap[r.state];
+      const clip = r.glbAnimations.find(clip => clip.name === name)
+        ?? (name === 'Run' ? r.glbAnimations.find(clip => clip.name === 'Walk') : undefined)
+        ?? r.glbAnimations.find(clip => clip.name === 'Idle') ?? r.glbAnimations[0];
+      if (r.currentAction?.getClip() !== clip) {
+        const previous = r.currentAction;
+        const oneShot = clip.name === 'Attack' || clip.name === 'Hit' || clip.name === 'Death';
+        const action = r.mixer.clipAction(clip).reset().setEffectiveWeight(1);
+        action.setLoop(oneShot ? THREE.LoopOnce : THREE.LoopRepeat, oneShot ? 1 : Infinity);
+        action.clampWhenFinished = oneShot;
+        action.play();
+        if (previous) previous.crossFadeTo(action, 0.14, false);
+        r.currentAction = action;
       }
     }
 
