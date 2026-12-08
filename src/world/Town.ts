@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import {
   house, tower, wallSegment, marketStall, lamp, fountain, shrine, tent, campfire, bridge,
@@ -290,7 +291,7 @@ export class Town {
     // ---------------- suelo urbano y plaza central amplia
     const cityGround = new THREE.Mesh(
       new THREE.CircleGeometry(R * 0.995, 64),
-      new THREE.MeshLambertMaterial({ color: st.ground }),
+      finishSurface(new THREE.MeshStandardMaterial({ color: st.ground }), 'terrain'),
     );
     cityGround.rotation.x = -Math.PI / 2;
     cityGround.position.y = baseY + 0.015;
@@ -307,7 +308,7 @@ export class Town {
     group.add(plaza);
     const plazaRim = new THREE.Mesh(
       new THREE.TorusGeometry(plazaRadius + 0.05, 0.22, 5, 48),
-      new THREE.MeshLambertMaterial({ color: st.curb }),
+      finishSurface(new THREE.MeshStandardMaterial({ color: st.curb }), 'stone'),
     );
     plazaRim.rotation.x = Math.PI / 2;
     plazaRim.position.y = baseY + 0.13;
@@ -897,7 +898,7 @@ export class Town {
         const waterColor = spec.style === 'demon' ? 0x8f2635 : spec.style === 'snow' ? 0x9fddec : 0x4f9db8;
         const channel = new THREE.Mesh(
           new THREE.PlaneGeometry(3.4, 14),
-          new THREE.MeshStandardMaterial({ color: waterColor, transparent: true, opacity: 0.78, roughness: 0.18, metalness: 0.08 }),
+          finishSurface(new THREE.MeshStandardMaterial({ color: waterColor, transparent: true, opacity: 0.78, roughness: 0.18, metalness: 0.08 }), 'water'),
         );
         channel.rotation.x = -Math.PI / 2;
         channel.position.set(channelX, millY + 0.06, waterMillZ);
@@ -928,7 +929,7 @@ export class Town {
     if (spec.style === 'port') {
       const water = new THREE.Mesh(
         new THREE.PlaneGeometry(R * 0.66, R * 0.30),
-        new THREE.MeshStandardMaterial({ color: 0x397f9d, transparent: true, opacity: 0.82, roughness: 0.18, metalness: 0.08 }),
+        finishSurface(new THREE.MeshStandardMaterial({ color: 0x397f9d, transparent: true, opacity: 0.82, roughness: 0.18, metalness: 0.08 }), 'water'),
       );
       water.rotation.x = -Math.PI / 2;
       water.position.set(0, baseY - 0.28, R * 0.79);
@@ -953,7 +954,7 @@ export class Town {
     // Todas las calles y props menores se fusionan por material.
     if (urban.length) group.add(mergedMesh(urban, surfaceMaterial()));
     if (urbanGlow.length) {
-      const glow = new THREE.Mesh(mergeParts(urbanGlow), new THREE.MeshBasicMaterial({ color: st.accent, toneMapped: false }));
+      const glow = new THREE.Mesh(mergeParts(urbanGlow), finishSurface(new THREE.MeshStandardMaterial({ color: st.accent, emissive: st.accent, emissiveIntensity: 0.85 }), 'metal'));
       glow.castShadow = false;
       group.add(glow);
     }
@@ -1020,8 +1021,8 @@ function surfaceMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-function glowMaterial(color: number): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ color, toneMapped: false });
+function glowMaterial(color: number): THREE.MeshStandardMaterial {
+  return finishSurface(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.32 }), 'metal');
 }
 
 function transform(g: THREE.BufferGeometry, x: number, y: number, z: number, rx: number, ry: number, rz: number, sx = 1, sy = 1, sz = 1) {

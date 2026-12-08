@@ -1,3 +1,4 @@
+import { terrainWetness } from './render/TextureGen';
 import { RenderPipeline } from './core/RenderPipeline';
 import { auditVisibleMeshes } from './render/QualityAudit';
 import { Caravans } from './game/Caravans';
@@ -1367,6 +1368,7 @@ class Game {
     const weather = this.currentWeatherKey();
     const rain = weather === 'rain' || weather === 'storm' || weather === 'magic_storm';
     this.groundMoisture = THREE.MathUtils.clamp(this.groundMoisture + dt * (rain ? 0.09 : -0.02), 0, 1);
+    terrainWetness.value = this.groundMoisture;
     this.atmosphere.update({
       dt, hour: save.hour, elapsed: this.gameTime, region,
       player: player.root.position,

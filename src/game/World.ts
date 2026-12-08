@@ -1,3 +1,4 @@
+import { blendTerrainLayers, finishSurface } from '../render/TextureGen';
 import { useWorldDetail } from '../render/WorldDetail';
 import { caravanPath } from './Caravans';
 import { CARAVAN_ROUTES } from '../data/caravanRoutes';
@@ -746,8 +747,9 @@ export class World {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.computeVertexNormals();
-    const terrainMaterial = this.terrainMat.clone();
+    const terrainMaterial = finishSurface(this.terrainMat.clone(), 'terrain');
     useWorldDetail(terrainMaterial, region.id, this.settings.quality);
+    blendTerrainLayers(terrainMaterial);
     const terrain = new THREE.Mesh(geo, terrainMaterial);
     terrain.receiveShadow = true;
     group.add(terrain);

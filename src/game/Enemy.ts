@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import { enemyAppearance } from './EnemyAppearance';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -156,7 +157,7 @@ function wingGeometry(width: number, height: number): THREE.BufferGeometry {
 export class Enemy {
   readonly runtime: EnemyRuntime;
   private bodyMaterial: THREE.MeshStandardMaterial;
-  private eyeMaterial: THREE.MeshToonMaterial;
+  private eyeMaterial: THREE.MeshStandardMaterial;
   private aura?: THREE.Sprite;
   private attackTelegraph?: THREE.Mesh;
   private bossPhase = 0;
@@ -271,12 +272,13 @@ export class Enemy {
       emissive: 0x000000,
       emissiveIntensity: 0,
     });
-    this.eyeMaterial = new THREE.MeshToonMaterial({
+    finishSurface(this.bodyMaterial, def.body === 'beast' ? 'fur' : def.body === 'dragon' ? 'scales' : 'leather');
+    this.eyeMaterial = finishSurface(new THREE.MeshStandardMaterial({
       color: def.accent,
       emissive: def.accent,
       emissiveIntensity: 2.4,
-      gradientMap: toonGradient(),
-    });
+      roughness: 0.32,
+    }), 'skin');
     if (def.body === 'spirit' || def.body === 'slime') {
       this.bodyMaterial.transparent = true;
       this.bodyMaterial.opacity = def.body === 'spirit' ? 0.76 : 0.88;

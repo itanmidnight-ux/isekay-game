@@ -69,3 +69,8 @@ y composición HDR con SSAO, bloom y salida ACES. Verificación del lago al atar
 errores WebGL. Three 0.187 retiró PCFSoft; el pase usa PCF de hardware.
 Aldoria Alto, llvmpipe: 2,71 FPS, 1.405 draw calls incluyendo postprocesado, 87 primitivas
 directas y 486 usos de material incompletos. No certifica el objetivo de 60 FPS.
+
+Fase 2 parcial: mapas coherentes de albedo, normal, rugosidad y AO en materiales tratados;
+terreno de cuatro capas y humedad. Validadores y captura WebGL en verde.
+Auditoría Aldoria Alto: 2,86 FPS en llvmpipe, 1.409 llamadas, 87 primitivas y 82 usos
+de material incompletos. El criterio global de la fase sigue abierto.

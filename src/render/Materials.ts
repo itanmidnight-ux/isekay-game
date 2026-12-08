@@ -1,3 +1,4 @@
+import { finishSurface, type SurfaceKind } from './TextureGen';
 import * as THREE from 'three';
 
 let gradient: THREE.DataTexture | null = null;
@@ -120,7 +121,7 @@ export function toon(color: number, opts: { emissive?: number; transparent?: boo
 }
 
 export function standard(color: number, opts: THREE.MeshStandardMaterialParameters = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, ...opts });
+  return finishSurface(new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, ...opts }), 'terrain');
 }
 
 export function outlineMaterial(color = 0x0d0a14, thickness = 0.03) {
@@ -217,10 +218,11 @@ export function createPBRMaterial(params: {
   aoMap?: THREE.Texture;
   emissive?: number;
   emissiveIntensity?: number;
+  surfaceKind?: SurfaceKind;
   transparent?: boolean;
   opacity?: number;
 }): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  return finishSurface(new THREE.MeshStandardMaterial({
     color: params.color,
     roughness: params.roughness ?? 0.7,
     metalness: params.metalness ?? 0.1,
@@ -231,18 +233,18 @@ export function createPBRMaterial(params: {
     transparent: params.transparent ?? false,
     opacity: params.opacity ?? 1,
     envMapIntensity: 1.0,
-  });
+  }), params.surfaceKind ?? 'terrain');
 }
 
 /** Material presets for common surface types */
 export const PBRPresets = {
-  skin: (color: number) => createPBRMaterial({ color, roughness: 0.85, metalness: 0.02, emissive: 0x110808, emissiveIntensity: 0.15 }),
-  fabric: (color: number) => createPBRMaterial({ color, roughness: 0.95, metalness: 0.0, normalMap: getDetailTexture('fabric') }),
-  leather: (color: number) => createPBRMaterial({ color, roughness: 0.7, metalness: 0.05, normalMap: getDetailTexture('leather') }),
-  metal: (color: number) => createPBRMaterial({ color, roughness: 0.3, metalness: 0.9, normalMap: getDetailTexture('metal') }),
+  skin: (color: number) => createPBRMaterial({ surfaceKind: 'skin', color, roughness: 0.85, metalness: 0.02, emissive: 0x110808, emissiveIntensity: 0.15 }),
+  fabric: (color: number) => createPBRMaterial({ surfaceKind: 'fabric', color, roughness: 0.95, metalness: 0.0, normalMap: getDetailTexture('fabric') }),
+  leather: (color: number) => createPBRMaterial({ surfaceKind: 'leather', color, roughness: 0.7, metalness: 0.05, normalMap: getDetailTexture('leather') }),
+  metal: (color: number) => createPBRMaterial({ surfaceKind: 'metal', color, roughness: 0.3, metalness: 0.9, normalMap: getDetailTexture('metal') }),
   gold: (color: number) => createPBRMaterial({ color: 0xc08a4a, roughness: 0.2, metalness: 1.0, emissive: 0x332200, emissiveIntensity: 0.3 }),
-  stone: (color: number) => createPBRMaterial({ color, roughness: 0.9, metalness: 0.05, normalMap: getDetailTexture('stone') }),
-  wood: (color: number) => createPBRMaterial({ color, roughness: 0.85, metalness: 0.0, normalMap: getDetailTexture('wood') }),
+  stone: (color: number) => createPBRMaterial({ surfaceKind: 'stone', color, roughness: 0.9, metalness: 0.05, normalMap: getDetailTexture('stone') }),
+  wood: (color: number) => createPBRMaterial({ surfaceKind: 'wood', color, roughness: 0.85, metalness: 0.0, normalMap: getDetailTexture('wood') }),
   fur: (color: number) => createPBRMaterial({ color, roughness: 0.8, metalness: 0.0, normalMap: getDetailTexture('fur') }),
   scales: (color: number) => createPBRMaterial({ color, roughness: 0.5, metalness: 0.2, normalMap: getDetailTexture('scales') }),
   eye: (color: number) => createPBRMaterial({ color, roughness: 0.1, metalness: 0.0, emissive: color, emissiveIntensity: 2.0, transparent: true, opacity: 0.95 }),
@@ -310,11 +312,11 @@ export function createWeaponTrail(color: number, length = 1.2): THREE.Mesh {
 /** Seamless stone courses in world space. A tile covers two metres on each axis. */
 export function masonryMaterial(color = 0xffffff, vertexColors = false) {
   if (!masonryMaps) masonryMaps = createMasonryMaps();
-  return new THREE.MeshStandardMaterial({
+  return finishSurface(new THREE.MeshStandardMaterial({
     color, vertexColors, map: masonryMaps.color, normalMap: masonryMaps.normal,
     normalScale: new THREE.Vector2(0.65, 0.65), roughness: 0.92,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
-  });
+  }), 'stone');
 }
 
 let masonryMaps: { color: THREE.DataTexture; normal: THREE.DataTexture } | undefined;

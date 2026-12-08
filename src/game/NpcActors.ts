@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import type { NpcDef, EnemyDef } from '../data/types';
 import { box, cyl, cone, sph, mergedMesh, transform, type Part } from '../world/Build';
@@ -539,6 +540,8 @@ export class NpcActors {
       vertexColors: true, roughness: 0.77,
       normalMap: getDetailTexture('skin'), normalScale: new THREE.Vector2(0.1, 0.1),
     });
+    finishSurface(material, 'fabric');
+    finishSurface(faceMaterial, 'skin');
     const farParts = [...parts, ...headParts, ...eyeParts, ...limbParts.flatMap(limb => limb.parts)];
     const mesh = mergedMesh(farParts.map(part => ({ ...part, geo: part.geo.clone() })), material);
     body.add(mesh);

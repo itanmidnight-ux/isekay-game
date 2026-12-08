@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import { useWorldDetail } from '../render/WorldDetail';
 import { applyMasonryUV, getDetailTexture, masonryMaterial, oakPlanks, surfaceDetail } from '../render/Materials';
 import * as THREE from 'three';
@@ -152,6 +153,10 @@ export class InteriorManager {
     const linen = new THREE.MeshStandardMaterial({ color: 0xc8b797, normalMap: getDetailTexture('fabric'), roughness: 0.96 });
     const cloth = linen.clone();
     cloth.color.setHex(rustic ? 0x706149 : 0x7e4b42);
+    finishSurface(boards, 'wood');
+    finishSurface(plaster, 'stone');
+    finishSurface(linen, 'fabric');
+    finishSurface(cloth, 'fabric');
     useWorldDetail(plaster, 'plaster');
     useWorldDetail(brick, 'masonry');
     useWorldDetail(linen, 'linen');
@@ -159,6 +164,7 @@ export class InteriorManager {
     const iron = new THREE.MeshStandardMaterial({ color: 0x494340, metalness: 0.48, roughness: 0.64 });
     const glass = new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.7, roughness: 0.31 });
     const box = (width: number, height: number, depth: number, x: number, y: number, z: number, material: THREE.Material, parent: THREE.Object3D = this.group) => {
+      if (material instanceof THREE.MeshStandardMaterial && !material.aoMap) finishSurface(material, 'wood');
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
       if (material === boards || material === brick) applyMasonryUV(mesh.geometry);
       mesh.position.set(x, y, z);
@@ -240,7 +246,7 @@ export class InteriorManager {
       ? [{ x: 0, z: -3.15, hw: 0.38, hd: 0.38 }]
       : [];
     const palette = this.palette(visit.kind);
-    const mat = (color: number, roughness = 0.82) => new THREE.MeshStandardMaterial({ color, roughness });
+    const mat = (color: number, roughness = 0.82) => finishSurface(new THREE.MeshStandardMaterial({ color, roughness }), 'wood');
     const floorMat = masonryMaterial(palette.floor), wallMat = masonryMaterial(palette.wall), trimMat = mat(palette.trim);
     for (const material of [floorMat, wallMat]) material.polygonOffset = false;
     const floor = new THREE.Mesh(new THREE.BoxGeometry(18, 0.24, 14), floorMat);
@@ -292,7 +298,8 @@ export class InteriorManager {
     door.position.set(-1.96, 0, 6.72);
     const leaf = new THREE.Mesh(new THREE.BoxGeometry(3.88, 4.1, 0.14), new THREE.MeshStandardMaterial({ color: doorColor, roughness: 0.76, metalness: 0.06 }));
     leaf.position.set(1.94, 2.05, 0); leaf.castShadow = true; leaf.receiveShadow = true; door.add(leaf);
-    const insetMaterial = new THREE.MeshStandardMaterial({ color: 0x34251e, roughness: 0.88 });
+    finishSurface(leaf.material, 'wood');
+    const insetMaterial = finishSurface(new THREE.MeshStandardMaterial({ color: 0x34251e, roughness: 0.88 }), 'wood');
     for (const y of [1.05, 3.05]) {
       const inset = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.45, 0.055), insetMaterial);
       inset.position.set(1.94, y, 0.08); door.add(inset);
@@ -308,6 +315,10 @@ export class InteriorManager {
     const darkWood = new THREE.MeshStandardMaterial({ color: 0x34251e, roughness: 0.92 });
     const brass = new THREE.MeshStandardMaterial({ color: 0xb18a4b, metalness: 0.68, roughness: 0.36 });
     const paper = new THREE.MeshStandardMaterial({ color: 0xe1cba0, roughness: 0.96 });
+    finishSurface(wood, 'wood');
+    finishSurface(darkWood, 'wood');
+    finishSurface(brass, 'metal');
+    finishSurface(paper, 'fabric');
     const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, material = wood) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
       mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; this.group.add(mesh); return mesh;
@@ -454,7 +465,7 @@ export class InteriorManager {
 
   private buildClerk(outfit: number) {
     const person = new THREE.Group(); person.position.set(0, 0, -3.15);
-    const material = (color: number, roughness = 0.78) => new THREE.MeshStandardMaterial({ color, roughness });
+    const material = (color: number, roughness = 0.78) => finishSurface(new THREE.MeshStandardMaterial({ color, roughness }), 'wood');
     const skin = material(0xe7b895), hair = material(0x493348), clothes = material(outfit), eye = material(0x398fbb, 0.35);
     const add = (geometry: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => {
       const mesh = new THREE.Mesh(geometry, mat); mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); mesh.castShadow = true; person.add(mesh);

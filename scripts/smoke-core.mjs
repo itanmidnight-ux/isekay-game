@@ -1,3 +1,4 @@
+import { finishSurface, generateSurfaceMaps } from '../src/render/TextureGen.ts';
 import { CARAVAN_ROUTES } from '../src/data/caravanRoutes.ts';
 import { Caravans, caravanPath, caravanSample } from '../src/game/Caravans.ts';
 import { sweepMovement } from '../src/core/SweptMovement.ts';
@@ -403,6 +404,10 @@ assert.ok(Array.from(firstWagon.lines.array).every(Number.isFinite), 'harness fo
 assert.equal(terrainSpeedMultiplier('grass', 0, false), 1);
 assert.ok(terrainSpeedMultiplier('mud', 0.2, true) < terrainSpeedMultiplier('mud', 0.2, false));
 assert.ok(terrainSpeedMultiplier('water', 0, false) < terrainSpeedMultiplier('snow', 0, false));
+const testPbr = finishSurface(new THREE.MeshStandardMaterial(), 'wood');
+assert.ok(testPbr.map && testPbr.normalMap && testPbr.roughnessMap && testPbr.aoMap);
+assert.equal(testPbr.map.colorSpace, THREE.SRGBColorSpace);
+assert.ok(new Set(generateSurfaceMaps('stone', 32).packed).size > 10);
 const aldoriaTowns = POIS.filter(poi => poi.region === 'aldoria' && poi.kind === 'town');
 assert.equal(aldoriaTowns.length, 24);
 assert.equal(aldoriaTowns.filter(poi => Town.specById(poi.id === 'aldoria_capital' ? 'aldoria' : poi.id)?.walled).length, 4);

@@ -6,7 +6,13 @@
 // ============================================================================
 
 import * as THREE from 'three';
-import { toon } from '../render/Materials';
+import { finishSurface, type SurfaceKind } from '../render/TextureGen';
+
+function firstPersonMaterial(color: number, kind: SurfaceKind, emissive = 0) {
+  return finishSurface(new THREE.MeshStandardMaterial({ color, emissive,
+    roughness: kind === 'metal' ? 0.46 : 0.84, metalness: kind === 'metal' ? 0.7 : 0,
+  }), kind);
+}
 
 export interface ViewModelOptions {
   camera: THREE.PerspectiveCamera;
@@ -118,20 +124,20 @@ export class ViewModel {
     const outfit = this.opts.outfit ?? 0x3b4a6b;
     const glove = this.opts.glove ?? 0x4a3428;
     // Manga
-    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.34, 3, 7), toon(outfit));
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.34, 3, 7), firstPersonMaterial(outfit, 'fabric'));
     sleeve.position.set(0.02, -0.22, 0.04);
     sleeve.rotation.x = 0.5;
     this.arm.add(sleeve);
     // Guante
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.15, 0.17), toon(glove));
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.15, 0.17), firstPersonMaterial(glove, 'leather'));
     hand.position.set(0.02, -0.42, 0.16);
     this.arm.add(hand);
     // Dedos (detalle)
-    const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.07), toon(glove));
+    const fingers = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.07), firstPersonMaterial(glove, 'leather'));
     fingers.position.set(0.02, -0.45, 0.27);
     this.arm.add(fingers);
     // Piel del antebrazo
-    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 3, 6), toon(skin));
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 3, 6), firstPersonMaterial(skin, 'skin'));
     forearm.position.set(0.03, -0.08, -0.04);
     forearm.rotation.x = 0.5;
     this.arm.add(forearm);
@@ -145,15 +151,15 @@ export class ViewModel {
     const skin = this.opts.skin ?? 0xf2c9a6;
     const outfit = this.opts.outfit ?? 0x3b4a6b;
     const glove = this.opts.glove ?? 0x4a3428;
-    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.32, 3, 7), toon(outfit));
+    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.32, 3, 7), firstPersonMaterial(outfit, 'fabric'));
     sleeve.position.set(-0.015, -0.2, 0.02);
     sleeve.rotation.x = 0.45;
     this.shieldArm.add(sleeve);
-    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 3, 6), toon(skin));
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 3, 6), firstPersonMaterial(skin, 'skin'));
     forearm.position.set(-0.01, -0.08, -0.035);
     forearm.rotation.x = 0.48;
     this.shieldArm.add(forearm);
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.14, 0.16), toon(glove));
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.14, 0.16), firstPersonMaterial(glove, 'leather'));
     hand.position.set(0, -0.39, 0.15);
     this.shieldArm.add(hand);
     this.shieldArm.add(this.shieldPlate);
@@ -184,17 +190,17 @@ export class ViewModel {
     shape.closePath();
     const plate = new THREE.Mesh(
       new THREE.ExtrudeGeometry(shape, { depth: 0.065, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: 0.018, bevelThickness: 0.02 }),
-      new THREE.MeshStandardMaterial({ color: bodyColor, roughness: wood ? 0.82 : 0.38, metalness: wood ? 0.08 : 0.62 }),
+      firstPersonMaterial(bodyColor, wood ? 'wood' : 'metal'),
     );
     this.shieldPlate.add(plate);
-    const boss = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 1), toon(trimColor));
+    const boss = new THREE.Mesh(new THREE.IcosahedronGeometry(0.07, 1), firstPersonMaterial(trimColor, 'metal'));
     boss.position.set(0, -0.015, 0.095);
     this.shieldPlate.add(boss);
     if (wood || enchanted) {
-      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.31, 0.018), toon(trimColor));
+      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.31, 0.018), firstPersonMaterial(trimColor, 'metal'));
       crest.position.set(0, -0.025, 0.085);
       this.shieldPlate.add(crest);
-      const crossbar = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.018), toon(trimColor));
+      const crossbar = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.035, 0.018), firstPersonMaterial(trimColor, 'metal'));
       crossbar.position.set(0, 0.045, 0.085);
       this.shieldPlate.add(crossbar);
     }
@@ -235,66 +241,66 @@ export class ViewModel {
     const g = this.weaponGroup;
 
     if (spec.style === 'fist') {
-      const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.08, 0.12), toon(0x8a6a4a));
+      const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.08, 0.12), firstPersonMaterial(0x8a6a4a, 'leather'));
       knuckle.position.set(0, -0.5, 0.1);
       g.add(knuckle);
     } else if (spec.style === 'bow') {
-      const limb = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.022, 5, 14, Math.PI * 1.15), toon(spec.grip));
+      const limb = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.022, 5, 14, Math.PI * 1.15), firstPersonMaterial(spec.grip, 'wood'));
       limb.rotation.set(Math.PI / 2, 0, Math.PI * 0.42);
       limb.position.set(0.02, -0.42, 0.14);
       g.add(limb);
-      const string = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.66, 4), toon(0xe8e0d0));
+      const string = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.66, 4), firstPersonMaterial(0xe8e0d0, 'fabric'));
       string.position.set(0.02, -0.42, 0.16);
       string.rotation.z = 0.12;
       g.add(string);
     } else {
       // Empuñadura
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.2, 7), toon(spec.grip));
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.2, 7), firstPersonMaterial(spec.grip, 'wood'));
       grip.position.set(0, -0.44, 0.1);
       g.add(grip);
       // Guarda
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(spec.style === 'staff' ? 0.07 : 0.22, 0.05, 0.07), toon(spec.guard));
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(spec.style === 'staff' ? 0.07 : 0.22, 0.05, 0.07), firstPersonMaterial(spec.guard, 'metal'));
       guard.position.set(0, -0.33, 0.1);
       g.add(guard);
       // Hoja / asta
       if (spec.style === 'staff') {
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, spec.bladeLen, 7), toon(spec.grip));
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, spec.bladeLen, 7), firstPersonMaterial(spec.grip, 'wood'));
         shaft.position.set(0, -0.33 + spec.bladeLen / 2, 0.1);
         g.add(shaft);
-        const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.075, 1), toon(spec.blade, { emissive: spec.blade }));
+        const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.075, 1), firstPersonMaterial(spec.blade, 'metal', spec.blade));
         orb.position.set(0, -0.33 + spec.bladeLen, 0.1);
         g.add(orb);
         this.muzzle = new THREE.PointLight(spec.blade, 1.4, 4);
         this.muzzle.position.copy(orb.position);
         g.add(this.muzzle);
       } else if (spec.style === 'axe') {
-        const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.62, 6), toon(spec.grip));
+        const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.62, 6), firstPersonMaterial(spec.grip, 'wood'));
         haft.position.set(0, -0.5, 0.1);
         g.add(haft);
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.26), toon(spec.blade));
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.26), firstPersonMaterial(spec.blade, 'metal'));
         head.position.set(0, -0.26, 0.14);
         head.rotation.z = 0.18;
         g.add(head);
       } else if (spec.style === 'hammer') {
-        const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.58, 6), toon(spec.grip));
+        const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.58, 6), firstPersonMaterial(spec.grip, 'wood'));
         haft.position.set(0, -0.52, 0.1);
         g.add(haft);
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.2), toon(spec.blade));
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.2), firstPersonMaterial(spec.blade, 'metal'));
         head.position.set(0, -0.22, 0.12);
         g.add(head);
       } else if (spec.style === 'scythe') {
-        const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 1.1, 6), toon(spec.grip));
+        const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 1.1, 6), firstPersonMaterial(spec.grip, 'wood'));
         haft.position.set(0, -0.66, 0.1);
         g.add(haft);
-        const blade = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.03, 5, 12, Math.PI * 0.7), toon(spec.blade));
+        const blade = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.03, 5, 12, Math.PI * 0.7), firstPersonMaterial(spec.blade, 'metal'));
         blade.position.set(0.16, -0.16, 0.1);
         blade.rotation.set(0, 0, 0.5);
         g.add(blade);
       } else {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(spec.bladeW, spec.bladeLen, 0.028), toon(spec.blade));
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(spec.bladeW, spec.bladeLen, 0.028), firstPersonMaterial(spec.blade, 'metal'));
         blade.position.set(0, -0.33 - spec.bladeLen / 2 + 0.05, 0.1);
         g.add(blade);
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(spec.bladeW * 0.72, 0.14, 4), toon(spec.blade));
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(spec.bladeW * 0.72, 0.14, 4), firstPersonMaterial(spec.blade, 'metal'));
         tip.position.set(0, -0.33 - spec.bladeLen - 0.02, 0.1);
         tip.rotation.x = Math.PI;
         g.add(tip);

@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -69,7 +70,7 @@ export async function loadGLB(config: GLBAssetConfig): Promise<LoadedGLB> {
 
 function configureAssetMaterial(material: THREE.Material) {
   material.side = THREE.DoubleSide;
-  if (material instanceof THREE.MeshStandardMaterial && !material.normalMap) {
+  if (material instanceof THREE.MeshStandardMaterial) {
     const name = material.name.toLowerCase();
     const detail = /fur|muzzle/.test(name) ? 'fur'
       : /skin/.test(name) ? 'skin'
@@ -78,10 +79,11 @@ function configureAssetMaterial(material: THREE.Material) {
             : /wood|oak|walnut/.test(name) ? 'wood'
               : /plume|fabric|cloth/.test(name) ? 'fabric'
                 : /stone|limestone|terracotta|tile/.test(name) ? 'stone' : undefined;
-    if (detail) {
+    if (detail && !material.normalMap) {
       material.normalMap = getDetailTexture(detail);
       material.normalScale.set(0.16, 0.16);
     }
+    finishSurface(material, detail ?? 'leather');
   }
   material.needsUpdate = true;
 }

@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import { skyWeather } from '../render/SkyReflections';
 import { DoorPanel } from './DoorPanel';
 import * as THREE from 'three';
@@ -62,7 +63,7 @@ export function mergedMesh(parts: Part[], mat?: THREE.Material): THREE.Mesh {
     vertexColors: true, flatShading: false, map: surfaceDetail(), normalMap: getDetailTexture('terrain'),
     normalScale: new THREE.Vector2(0.12, 0.12), roughness: 0.88, metalness: 0.025,
   });
-  const mesh = new THREE.Mesh(geo, m);
+  const mesh = new THREE.Mesh(geo, m instanceof THREE.MeshStandardMaterial ? finishSurface(m, 'terrain') : m);
   mesh.castShadow = true; mesh.receiveShadow = true;
   return mesh;
 }
@@ -142,7 +143,7 @@ export function dungeonEntrance(id: string, name: string, biome: string): THREE.
 
   const portal = new THREE.Mesh(
     new THREE.PlaneGeometry(2.45, 3.35),
-    new THREE.MeshBasicMaterial({ color: glow, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }),
+    finishSurface(new THREE.MeshStandardMaterial({ color: glow, emissive: glow, emissiveIntensity: 0.75, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }), 'fabric'),
   );
   portal.position.set(0, 2.0, -0.7);
   portal.name = `dungeon-gate:${id}`;
@@ -151,8 +152,8 @@ export function dungeonEntrance(id: string, name: string, biome: string): THREE.
   return group;
 }
 
-function glowMaterial(color: number): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ color, toneMapped: false });
+function glowMaterial(color: number): THREE.MeshStandardMaterial {
+  return finishSurface(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.87, roughness: 0.36 }), 'metal');
 }
 
 function gableGeometry(w: number, h: number, depth: number): THREE.BufferGeometry {
@@ -1116,6 +1117,7 @@ function waterMaterial(color: number) {
     `);
   };
   material.customProgramCacheKey = () => 'flowing-water-v2';
+  finishSurface(material, 'water');
   waterMaterials.set(color, material);
   return material;
 }
