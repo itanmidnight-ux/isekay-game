@@ -4,8 +4,11 @@ from collections import Counter
 from pathlib import Path
 from zipfile import ZipFile
 
-LIMITS = {"texturas": 220, "audio": 80, "modelos": 90, "datos/shaders": 20,
-          "código": 40, "margen": 50}
+MIN_MB = 750
+MAX_MB = 1024
+BYTES_PER_MB = 1_000_000
+LIMITS = {"texturas": 490, "audio": 80, "modelos": 310, "datos/shaders": 40,
+          "código": 40, "margen": 64}
 
 def category(path):
     suffix = Path(path).suffix.lower()
@@ -35,14 +38,14 @@ def main():
     counts["margen"] += total - sum(counts.values())
     errors = []
     for name, maximum in LIMITS.items():
-        size = counts[name] / 1_000_000
+        size = counts[name] / BYTES_PER_MB
         print(f"{name}: {size:.2f} MB / {maximum} MB")
         if size > maximum:
             errors.append(f"{name}: supera {maximum} MB")
-    print(f"total: {total / 1_000_000:.2f} MB (420–520 MB)")
+    print(f"total: {total / BYTES_PER_MB:.2f} MB ({MIN_MB}–{MAX_MB} MB)")
     print("Los recursos incrustados en index.html se contabilizan dentro de código.")
-    if not 420_000_000 <= total <= 520_000_000:
-        errors.append("APK fuera de 420–520 MB")
+    if not MIN_MB * BYTES_PER_MB <= total <= MAX_MB * BYTES_PER_MB:
+        errors.append(f"APK fuera de {MIN_MB}–{MAX_MB} MB")
     for error in errors:
         print(f"INCUMPLE: {error}")
     if errors and not args.baseline:

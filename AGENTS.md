@@ -53,16 +53,16 @@ solos no equivalen a recuentos de mallas finales en pantalla.
 | Pasos, ambiente, música, reverb y efectos de audio | básico |
 
 Fecha de esta línea base: 2026-12-08. APK candidato 1.17: 254,87 MB decimales.
-Rango de aceptación final: 420–520 MB. Límites: texturas 220 MB, audio 80 MB,
-modelos/animaciones 90 MB, shaders/datos 20 MB, código 40 MB, margen 50 MB.
+Rango final confirmado: 750–1024 MB. Límites: texturas 490 MB, audio 80 MB,
+modelos/animaciones 310 MB, shaders/datos 40 MB, código 40 MB, margen 64 MB.
 Objetivo de rendimiento: al menos 30 FPS en Android de gama media. Medición física pendiente.
-No avanzar a la fase siguiente sin «continuar». Cada tarea actualiza su estado solo tras las verificaciones.
+El usuario autorizó continuar sin pausas. Cada tarea actualiza su estado tras las verificaciones.
 
 Medición base en Aldoria, Chromium/llvmpipe: 2,41 FPS de muestra, 884 draw calls,
 478 mallas visibles, 87 primitivas directas y 478 usos de material incompletos.
 APK 1.17 rechazado por presupuesto: 247,33 MB de texturas y 254,87 MB totales.
 El pedido posterior abre nueve fases sin pausas, con objetivo de 60 FPS en Android Medio
-y PC Ultra. Sus dos rangos finales de APK (450–520 y 750–1024 MB) son incompatibles.
+y PC Ultra. Las mediciones de referencia no son resultados del hardware objetivo.
 
 Fase 1: cielo y estrellas, reflejos PMREM temporizados, agua con profundidad del lecho
 y composición HDR con SSAO, bloom y salida ACES. Verificación del lago al atardecer sin

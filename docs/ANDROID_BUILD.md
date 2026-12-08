@@ -21,3 +21,5 @@ Para instalaciones de SDK con rutas personalizadas, `ISEKAI_ANDROID_BUILD_TOOLS`
 La primera compilación crea la clave en `android-apk/signing/isekai-demo.keystore`. Conserva esa clave para que Android permita actualizar una instalación existente. Usa `ISEKAI_APK_KEY_PASSWORD` para configurar la contraseña local si corresponde. La clave y el APK están excluidos de Git.
 
 El APK está pensado para instalación directa. La comprobación de empaquetado verifica el manifiesto, los recursos, DEX y la firma. La instalación, el rendimiento y los controles en Android se comprueban en un dispositivo.
+
+La validación estricta usa MB decimales y exige un APK de 750–1024 MB. Los topes son 490 MB para texturas, 310 MB para modelos y animaciones, 80 MB para audio, 40 MB para datos y shaders, 40 MB para código y 64 MB de margen. `ISEKAI_STRICT_QUALITY=1 npm run build:apk` comprueba el presupuesto del artefacto firmado.
