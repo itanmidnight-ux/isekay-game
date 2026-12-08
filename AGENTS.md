@@ -28,3 +28,32 @@ Git history is unavailable in this checkout, so no repository-specific commit fo
 ## Security & Configuration
 
 Do not commit secrets, personal save data, or generated APKs/build output. Keep dependencies reproducible through `package-lock.json`; review third-party assets and their licenses before adding them.
+
+## Inventario de calidad y estado
+
+Inventario individual: [docs/quality-inventory.tsv](docs/quality-inventory.tsv). Incluye IDs de catálogo,
+instancias de edificios, archivos exportados y sitios generadores con referencia fuente. El código
+procedural crea instancias repetibles a partir de esos generadores. Estados de entrada:
+2.848 registros (834 primitivos, 86 planos, 1.928 básicos, 0 detallados verificados).
+Los recuentos de sitios estáticos incluyen piezas de construcción de mallas fusionadas. Por sí
+solos no equivalen a recuentos de mallas finales en pantalla.
+
+| Familia de trabajo | Estado de entrada |
+| --- | --- |
+| Terreno, ríos, puentes, carreteras, agua, estaciones y biomas | básico |
+| Casas, interiores, puertas, castillos, mercados, mazmorras y caminos | básico, con piezas primitivas |
+| Vigas, tejas, cristales, chimeneas, antorchas, mobiliario y menaje | primitivo/básico |
+| Árboles, hierba, flores, arbustos, cactus, rocas, hongos y flora | primitivo/básico |
+| Carros, caballos, ruedas, arneses, mercancía y conductores | básico, con piezas primitivas |
+| Jugador, NPC, fauna, enemigos, slimes, equipo y animaciones | básico, con piezas primitivas |
+| Brazos, guantes, armas, escudos y magias de primera persona | básico, con piezas primitivas |
+| Materiales, mapas, shaders, luz, cielo, reflejos, clima y sombras | plano/básico |
+| Impactos, gotas, partículas, fuego, loot, hit feedback y efectos | primitivo/básico |
+| Menús, HUD, mapa, diálogo, iconos, botones, accesibilidad y háptica | básico |
+| Pasos, ambiente, música, reverb y efectos de audio | básico |
+
+Fecha de esta línea base: 2026-12-08. APK candidato 1.17: 254,87 MB decimales.
+Rango de aceptación final: 420–520 MB. Límites: texturas 220 MB, audio 80 MB,
+modelos/animaciones 90 MB, shaders/datos 20 MB, código 40 MB, margen 50 MB.
+Objetivo de rendimiento: al menos 30 FPS en Android de gama media. Medición física pendiente.
+No avanzar a la fase siguiente sin «continuar». Cada tarea actualiza su estado solo tras las verificaciones.
