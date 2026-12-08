@@ -269,7 +269,8 @@ export function rock(size: number, tint: number, rng: () => number = mulberry32(
     const bedding = Math.sin((y + x * 0.24 - z * 0.18) * 14 + seed) * 0.037;
     const erosion = Math.sin(x * 4.8 + z * 2.3 + seed) * Math.cos(y * 5.6 + z * 4.4) * 0.12;
     const f = 0.87 + bedding + erosion;
-    pos.setXYZ(i, x * size * f * 1.08, Math.max(-size * 0.43, y * size * f * 0.68), z * size * f);
+    const fracture = Math.min(y * f * 0.68, 0.42 + x * 0.19 - z * 0.13);
+    pos.setXYZ(i, x * size * f * 1.08, Math.max(-size * 0.43, fracture), z * size * f);
   }
   g.computeVertexNormals();
   const part: Part = { geo: transform(g, 0, size * 0.35, 0), color: tint };
@@ -692,6 +693,45 @@ export function shrine(stone: number, glow: number): THREE.Group {
   return g;
 }
 
+export function fireFlame(width: number, height: number, color = 0xff8738) {
+  const sheets = [0, Math.PI / 3, Math.PI * 2 / 3].map(angle =>
+    new THREE.PlaneGeometry(width, height, 2, 10).translate(0, height / 2, 0).rotateY(angle));
+  const geometry = mergeGeometries(sheets)!;
+  for (const sheet of sheets) sheet.dispose();
+  const time = { value: 0 };
+  const material = finishSurface(new THREE.MeshStandardMaterial({
+    color: 0xff994c, emissive: color, emissiveIntensity: 1, roughness: 0.82,
+    transparent: true, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
+  }), 'fabric');
+  material.onBeforeCompile = shader => {
+    shader.uniforms.flameTime = time;
+    const uniforms = 'uniform float flameTime; varying vec2 flameUv;\n';
+    shader.vertexShader = uniforms + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      flameUv = uv;
+      float sway = uv.y * uv.y;
+      transformed.x += sway * sin(flameTime * 6.0 + uv.y * 5.0) * 0.09;
+      transformed.z += sway * sin(flameTime * 4.7 + uv.y * 6.0) * 0.07;
+    `);
+    shader.fragmentShader = uniforms + shader.fragmentShader.replace('#include <alphamap_fragment>', `
+      #include <alphamap_fragment>
+      float y = flameUv.y;
+      float tongue = abs(flameUv.x - 0.5 + 0.13*y*sin(11.0*y-flameTime*7.0));
+      float edge = mix(0.46, 0.035, pow(y, 0.85));
+      diffuseColor.a *= (1.0-smoothstep(edge*0.42,edge,tongue))
+        * smoothstep(0.0,0.12,y) * (1.0-smoothstep(0.64,1.0,y));
+    `).replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      totalEmissiveRadiance *= mix(vec3(1.38,1.8,2.5), vec3(0.63,0.34,0.16), flameUv.y);
+    `);
+  };
+  material.customProgramCacheKey = () => 'folded-fire';
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'flame';
+  mesh.onBeforeRender = () => { time.value = performance.now() * 0.001; };
+  return mesh;
+}
+
 export function campfire(): THREE.Group {
   const g = new THREE.Group();
   const parts: Part[] = [];
@@ -701,8 +741,9 @@ export function campfire(): THREE.Group {
   }
   parts.push(cyl(0.62, 0.7, 0.1, 8, 0, 0.03, 0, 0x3a3a3a));
   g.add(mergedMesh(parts, surfaceMaterial()));
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.9, 6), finishSurface(new THREE.MeshStandardMaterial({ color: 0xffa53a, emissive: 0xff7929, emissiveIntensity: 1.4, transparent: true, opacity: 0.9, depthWrite: false }), 'fabric'));
-  flame.position.y = 0.55; flame.name = 'flame'; g.add(flame);
+  const flame = fireFlame(0.58, 0.86);
+  flame.position.y = 0.18;
+  g.add(flame);
   const l = new THREE.PointLight(0xff8a3a, 2.2, 10); l.position.y = 0.9; l.name = 'firelight'; g.add(l);
   return g;
 }

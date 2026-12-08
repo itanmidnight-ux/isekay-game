@@ -2,6 +2,8 @@ import { finishSurface } from '../render/TextureGen';
 import { useWorldDetail } from '../render/WorldDetail';
 import { applyMasonryUV, getDetailTexture, masonryMaterial, oakPlanks, surfaceDetail } from '../render/Materials';
 import * as THREE from 'three';
+import { fireFlame } from '../world/Build';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { npcEyeOpenness } from './NpcAppearance';
 
 export type InteriorKind = 'castle' | 'shop' | 'smith' | 'guild' | 'inn' | 'temple' | 'chapel' | 'barn' | 'warehouse' | 'alchemy' | 'training' | 'house';
@@ -79,7 +81,7 @@ export class InteriorManager {
     }
     if (this.hearth) {
       this.hearthTime += dt;
-      this.hearth.intensity = 12 + Math.sin(this.hearthTime * 8.4) * 1.4 + Math.sin(this.hearthTime * 13.1) * 0.7;
+      this.hearth.intensity = 5 + Math.sin(this.hearthTime * 8.4) * 0.65 + Math.sin(this.hearthTime * 13.1) * 0.34;
     }
   }
 
@@ -162,7 +164,7 @@ export class InteriorManager {
     useWorldDetail(linen, 'linen');
     useWorldDetail(cloth, 'linen');
     const iron = finishSurface(new THREE.MeshStandardMaterial({ color: 0x494340, metalness: 0.48, roughness: 0.64 }), 'metal');
-    const glass = finishSurface(new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.7, roughness: 0.31 }), 'water');
+    const glass = finishSurface(new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.24, roughness: 0.31 }), 'water');
     const box = (width: number, height: number, depth: number, x: number, y: number, z: number, material: THREE.Material, parent: THREE.Object3D = this.group) => {
       if (material instanceof THREE.MeshStandardMaterial && !material.aoMap) finishSurface(material, 'wood');
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
@@ -200,7 +202,7 @@ export class InteriorManager {
     box(0.055, 0.87, 0.045, windowX, 1.64, -d + 0.18, boards);
     box(0.96, 0.055, 0.045, windowX, 1.64, -d + 0.18, boards);
     box(1.22, 0.1, 0.20, windowX, 1.15, -d + 0.18, boards);
-    const daylight = new THREE.PointLight(0xd1eaff, 9, 7, 2);
+    const daylight = new THREE.PointLight(0xd1eaff, 4, 6, 2);
     daylight.position.set(windowX, 1.77, -d + 0.46);
     this.group.add(daylight, new THREE.HemisphereLight(0xe5d8c5, 0x4c3b32, 1.28));
 
@@ -211,16 +213,28 @@ export class InteriorManager {
     box(0.66, 1.73, 0.24, hearthX, 1.92, -d + 0.2, brick);
     const embers = finishSurface(new THREE.MeshStandardMaterial({ color: 0xff803a, emissive: 0xff6319, emissiveIntensity: 1.2 }), 'stone');
     for (const offset of [-0.18, 0, 0.19]) box(0.13, 0.08, 0.24, hearthX + offset, 0.19, hearthZ, embers);
-    this.hearth = new THREE.PointLight(0xff9b57, 12, 7, 2);
+    const fire = fireFlame(0.55, 0.59);
+    fire.position.set(hearthX, 0.19, hearthZ);
+    this.group.add(fire);
+    this.hearth = new THREE.PointLight(0xff9b57, 5, 5, 2);
     this.hearth.position.set(hearthX, 0.42, hearthZ + 0.18);
     this.group.add(this.hearth);
     block(hearthX, hearthZ, 0.55, 0.35);
 
     const bedX = -w + 0.77, bedZ = -d + 1.37;
     box(1.22, 0.26, 2.06, bedX, 0.35, bedZ, boards);
-    box(1.11, 0.18, 1.98, bedX, 0.57, bedZ, linen);
-    box(0.92, 0.12, 0.38, bedX, 0.72, bedZ - 0.68, linen);
-    box(1.14, 0.066, 1.34, bedX, 0.69, bedZ + 0.24, cloth);
+    const bedding = (width: number, height: number, depth: number, radius: number,
+      y: number, offset: number, material: THREE.MeshStandardMaterial) => {
+      const mesh = new THREE.Mesh(new RoundedBoxGeometry(width, height, depth, 2, radius), material);
+      mesh.position.set(bedX, y, bedZ + offset);
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      return mesh;
+    };
+    bedding(1.11, 0.18, 1.98, 0.075, 0.57, 0, linen);
+    bedding(0.65, 0.13, 0.39, 0.062, 0.72, -0.69, linen).rotation.y = 0.09;
+    bedding(1.14, 0.066, 1.34, 0.029, 0.69, 0.24, cloth);
+    bedding(0.075, 0.19, 1.29, 0.033, 0.62, 0.24, cloth).position.x += 0.555;
     box(1.22, 0.66, 0.12, bedX, 0.67, bedZ - 0.99, boards);
     for (const x of [-0.5, 0.5]) for (const z of [-0.86, 0.86]) box(0.1, 0.33, 0.1, bedX + x, 0.17, bedZ + z, boards);
     block(bedX, bedZ, 0.61, 1.03);
@@ -350,8 +364,9 @@ export class InteriorManager {
       block(-5.7, -4.6, 1.2, 0.9);
       addBox(1.7, 0.65, 1.15, -5.7, 1.8, -4.6, finishSurface(new THREE.MeshStandardMaterial({ color: 0x3f3333, roughness: 0.56, metalness: 0.3 }), 'metal'));
       addBox(0.6, 0.45, 0.85, -5.7, 2.35, -4.6, brass);
-      const fire = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 8), finishSurface(new THREE.MeshStandardMaterial({ color: 0xff6929, emissive: 0xff4b16, emissiveIntensity: 1.5 }), 'stone'));
-      fire.position.set(-5.7, 2.3, -4.6); this.group.add(fire);
+      const fire = fireFlame(0.5, 0.39);
+      fire.position.set(-5.7, 2.14, -4.15);
+      this.group.add(fire);
       addBox(1.1, 0.58, 0.8, 5.7, 0.52, -4.7, brass);
       block(5.7, -4.7, 0.8, 0.55);
       addBox(1.6, 0.28, 1.0, 5.7, 0.95, -4.7, brass);

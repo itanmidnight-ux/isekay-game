@@ -76,5 +76,5 @@ Auditoría Aldoria Alto: 2,86 FPS en llvmpipe, 1.409 llamadas, 87 primitivas y 8
 de material incompletos. El criterio global de la fase sigue abierto.
 
 Fase 2: 15 centros regionales muestreados sin fallos PBR de superficie; el cielo usa shader.
-APK 1.19 firmado: 790,23 MB. Validación estricta aprobada con 114 mapas PBR 4K y móviles (782,62 MB).
-Fase 3 parcial: fachadas agrupadas y flores descartadas a distancia. Aldoria Medio: 953 llamadas y 41 primitivas; Android físico pendiente.
+APK 1.20 firmado: 790,23 MB. Validación estricta aprobada con 114 mapas PBR 4K y móviles (782,62 MB).
+Avance parcial: rocas fracturadas, fuego animado, ropa y mobiliario. Aldoria Medio: 951 llamadas y 41 primitivas; Android físico pendiente.
