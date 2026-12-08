@@ -2,11 +2,13 @@ import * as THREE from 'three';
 
 export type DetailQuality = 'low' | 'medium' | 'high' | 'ultra';
 
+type DetailTextures = [albedo: THREE.Texture, normal: THREE.Texture, surface: THREE.Texture];
+
 interface DetailSet {
   readonly id: string;
   readonly size: number;
   readonly materials: Set<THREE.MeshStandardMaterial>;
-  textures?: [THREE.Texture, THREE.Texture];
+  textures?: DetailTextures;
 }
 
 const active = new Map<string, DetailSet>();
@@ -34,10 +36,12 @@ function loadImage(url: string) {
   });
 }
 
-function apply(material: THREE.MeshStandardMaterial, [albedo, normal]: [THREE.Texture, THREE.Texture]) {
+function apply(material: THREE.MeshStandardMaterial, [albedo, normal, surface]: DetailTextures) {
   material.map = albedo;
   material.normalMap = normal;
   material.normalScale.set(0.46, 0.46);
+  material.roughnessMap = surface;
+  material.aoMap = surface;
   material.needsUpdate = true;
 }
 
@@ -46,7 +50,7 @@ export function useWorldDetail(material: THREE.MeshStandardMaterial, id: string,
   // Each live material only pins its own region. Decode map pairs serially to bound
   // startup memory, and resize on upload so the full masters stay on disk.
   const touch = navigator.maxTouchPoints > 0 || /Android/i.test(navigator.userAgent);
-  const size = quality === 'low' ? 256 : quality === 'medium' ? 512 : touch && quality !== 'ultra' ? 1024 : 2048;
+  const size = quality === 'low' ? 256 : quality === 'medium' ? 512 : quality === 'ultra' ? (touch ? 2048 : 4096) : touch ? 1024 : 2048;
   const key = `${id}:${size}`;
   let set = active.get(key);
   if (!set) {
@@ -55,15 +59,18 @@ export function useWorldDetail(material: THREE.MeshStandardMaterial, id: string,
     set = resource;
     loading = loading.then(async () => {
       if (!resource.materials.size) return;
-      const albedo = prepareTexture(await loadImage(`./world-detail/${resource.id}-albedo.webp`), resource.size, true);
+      const suffix = resource.size <= 1024 ? '-mobile' : '';
+      const textures: THREE.Texture[] = [];
       try {
-        if (!resource.materials.size) { albedo.dispose(); return; }
-        const normal = prepareTexture(await loadImage(`./world-detail/${resource.id}-normal.webp`), resource.size, false);
-        if (!resource.materials.size) { normal.dispose(); albedo.dispose(); return; }
-        resource.textures = [albedo, normal];
+        for (const kind of ['albedo', 'normal', 'surface']) {
+          const image = await loadImage(`./world-detail/${resource.id}-${kind}${suffix}.webp`);
+          if (!resource.materials.size) return;
+          textures.push(prepareTexture(image, resource.size, kind === 'albedo'));
+        }
+        resource.textures = [textures[0], textures[1], textures[2]];
         for (const target of resource.materials) apply(target, resource.textures);
-      } catch {
-        albedo.dispose();
+      } finally {
+        if (!resource.textures) for (const texture of textures) texture.dispose();
       }
     }).catch(() => { /* Keep the procedural maps if local assets are unavailable. */ });
   }

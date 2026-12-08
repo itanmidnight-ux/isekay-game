@@ -13,7 +13,7 @@ if (!gameUrl) {
   server = createServer(async (request, response) => {
     if (request.url?.split('?')[0] === '/index.html') response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
     else if (request.url === '/manifest.webmanifest') response.writeHead(200, { 'Content-Type': 'application/manifest+json' }).end(manifest);
-    else if (/^\/world-detail\/[a-z_]+(?:-(?:albedo|normal))?\.(?:webp|ogg)$/.test(request.url)) {
+    else if (/^\/world-detail\/[a-z_]+(?:-(?:albedo|normal|surface)(?:-mobile)?\.webp|\.ogg)$/.test(request.url)) {
       try {
         const asset = await readFile('dist' + request.url);
         response.writeHead(200, { 'Content-Type': request.url.endsWith('.webp') ? 'image/webp' : 'audio/ogg' }).end(asset);
@@ -147,8 +147,10 @@ try {
   results.gameStarted = true;
   const requireDetail = process.env.ISEKAI_REQUIRE_DETAIL === '1';
   if (requireDetail) {
-    await waitFor(`['aldoria-albedo.webp', 'aldoria-normal.webp'].every(name =>
-      performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/world-detail/' + name) && entry.decodedBodySize > 0))`, 30000);
+    const suffix = measureQuality && process.env.ISEKAI_AUDIT_TIER === 'ultra' ? '' : '-mobile';
+    const maps = ['albedo', 'normal', 'surface'].map(kind => `aldoria-${kind}${suffix}.webp`);
+    await waitFor(`${JSON.stringify(maps)}.every(name =>
+      performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/world-detail/' + name) && entry.decodedBodySize > 0))`, 60000);
     results.offlineTerrainLoaded = true;
   }
   await waitFor(`!document.querySelector('.mui-touch').hidden && !document.querySelector('.mui-touch').inert`);

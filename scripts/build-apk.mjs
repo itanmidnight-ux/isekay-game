@@ -72,10 +72,14 @@ async function copyWorldDetail() {
     throw new Error('Genera los recursos offline con npm run build:world-detail antes de compilar Vite.', { cause: error });
   }
   const required = [
-    ...manifest.materials.flatMap(id => [`${id}-albedo.webp`, `${id}-normal.webp`]),
+    ...manifest.materials.flatMap(id => ['albedo', 'normal', 'surface'].flatMap(map =>
+      [`${id}-${map}.webp`, `${id}-${map}-mobile.webp`])),
     ...manifest.ambiences.map(id => id + '.ogg'),
   ];
-  if (new Set(required).size !== 44) throw new Error('El catálogo offline debe tener 38 mapas y 6 paisajes sonoros.');
+  if (manifest.mobileResolution !== 1024 || ![2048, 4096].includes(manifest.resolution) ||
+      manifest.materials.length !== 19 || manifest.ambiences.length !== 6 || new Set(required).size !== 120) {
+    throw new Error('El catálogo offline debe tener 114 mapas PBR en dos resoluciones y 6 paisajes sonoros.');
+  }
   const destination = join(staging, 'assets', 'world-detail');
   await mkdir(destination, { recursive: true });
   for (const file of [...required, 'manifest.json']) {
@@ -172,7 +176,8 @@ try {
   const detailFiles = await copyWorldDetail();
   await validateAndroidPayload(staging);
 
-  run('zip', ['-q', '-X', '-9', '-r', unsigned, '.', '-x', 'resources.arsc'], { cwd: staging });
+  run('zip', ['-q', '-X', '-9', '-r', unsigned, '.', '-x', 'resources.arsc', 'assets/world-detail/*.webp', 'assets/world-detail/*.ogg'], { cwd: staging });
+  run('zip', ['-q', '-X', '-0', '-r', unsigned, 'assets/world-detail', '-i', '*.webp', '*.ogg'], { cwd: staging });
   run('zip', ['-q', '-X', '-0', unsigned, 'resources.arsc'], { cwd: staging });
   try { await stat(keystore); }
   catch (error) {

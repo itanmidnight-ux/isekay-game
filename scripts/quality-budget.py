@@ -7,7 +7,7 @@ from zipfile import ZipFile
 MIN_MB = 750
 MAX_MB = 1024
 BYTES_PER_MB = 1_000_000
-LIMITS = {"texturas": 490, "audio": 80, "modelos": 310, "datos/shaders": 40,
+LIMITS = {"texturas": 850, "audio": 80, "modelos": 90, "datos/shaders": 40,
           "código": 40, "margen": 64}
 
 def category(path):

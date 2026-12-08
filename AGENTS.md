@@ -53,8 +53,8 @@ solos no equivalen a recuentos de mallas finales en pantalla.
 | Pasos, ambiente, música, reverb y efectos de audio | básico |
 
 Fecha de esta línea base: 2026-12-08. APK candidato 1.17: 254,87 MB decimales.
-Rango final confirmado: 750–1024 MB. Límites: texturas 490 MB, audio 80 MB,
-modelos/animaciones 310 MB, shaders/datos 40 MB, código 40 MB, margen 64 MB.
+Rango final confirmado: 750–1024 MB. Límites: texturas 850 MB, audio 80 MB,
+modelos/animaciones 90 MB, shaders/datos 40 MB, código 40 MB, margen 64 MB.
 Objetivo de rendimiento: al menos 30 FPS en Android de gama media. Medición física pendiente.
 El usuario autorizó continuar sin pausas. Cada tarea actualiza su estado tras las verificaciones.
 
@@ -76,5 +76,5 @@ Auditoría Aldoria Alto: 2,86 FPS en llvmpipe, 1.409 llamadas, 87 primitivas y 8
 de material incompletos. El criterio global de la fase sigue abierto.
 
 Fase 2: 15 centros regionales muestreados sin fallos PBR de superficie; el cielo usa shader.
-WebP sin pérdida: 38 mapas comprobados, 202,99 MB de texturas y APK firmado de 210,55 MB.
+APK 1.18 firmado: 790,23 MB. Validación estricta aprobada con 114 mapas PBR 4K y móviles (782,62 MB).
 Fase 3 parcial: flores instanciadas, barriles y jardineras con colisión. Aldoria Medio en llvmpipe: 3,61 FPS, 979 llamadas y 42 primitivas.

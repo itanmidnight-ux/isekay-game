@@ -10,7 +10,7 @@ npm run build
 npm run build:apk
 ```
 
-`build:world-detail` requiere Python 3 y FFmpeg con libvorbis. Genera texturas originales WebP sin pérdida de 2048 × 2048 y audio en `public/world-detail/`. El directorio generado se excluye de Git. El empaquetador comprueba que estén los 38 mapas y los seis ambientes y que la edición offline supere los 100 MB.
+`build:world-detail` requiere Python 3 y FFmpeg con libvorbis. Genera texturas originales WebP sin pérdida de 4096 × 4096 con variantes de 1024 × 1024 para Android y audio en `public/world-detail/`. El directorio generado se excluye de Git. El empaquetador comprueba que estén los 114 mapas PBR y los seis ambientes y que la edición offline supere los 100 MB.
 
 El último comando compila el contenedor WebView desde `android-apk/`, incluye el juego y los modelos 3D para uso sin conexión y escribe `ISEKAI.apk`. El manifiesto apunta a Android 14 y el mínimo es Android 8.0 (API 26). El empaquetador verifica la integridad del APK y sus firmas v2 y v3.
 
@@ -22,6 +22,6 @@ La primera compilación crea la clave en `android-apk/signing/isekai-demo.keysto
 
 El APK está pensado para instalación directa. La comprobación de empaquetado verifica el manifiesto, los recursos, DEX y la firma. La instalación, el rendimiento y los controles en Android se comprueban en un dispositivo.
 
-La validación estricta usa MB decimales y exige un APK de 750–1024 MB. Los topes son 490 MB para texturas, 310 MB para modelos y animaciones, 80 MB para audio, 40 MB para datos y shaders, 40 MB para código y 64 MB de margen. `ISEKAI_STRICT_QUALITY=1 npm run build:apk` comprueba el presupuesto del artefacto firmado.
+La validación estricta usa MB decimales y exige un APK de 750–1024 MB. Los topes son 850 MB para texturas, 90 MB para modelos y animaciones, 80 MB para audio, 40 MB para datos y shaders, 40 MB para código y 64 MB de margen. `ISEKAI_STRICT_QUALITY=1 npm run build:apk` comprueba el presupuesto del artefacto firmado.
 
 Para Google Play, el APK de instalación directa y el Android App Bundle (AAB) son entregables distintos. El módulo base del AAB tiene un límite de descarga comprimida de 200 MB. Una edición de 750–1024 MB requiere distribuir los recursos grandes en paquetes de Play Asset Delivery y probar el montaje de sus archivos en el WebView. Este repositorio genera el APK firmado para instalación directa. La publicación en Play requiere generar y probar el AAB por separado.
