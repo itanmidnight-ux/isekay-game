@@ -187,6 +187,7 @@ export class WorldAtmosphere {
     const solar = solarLightState(hour);
     const inDungeon = !!state.dungeon;
     const indoors = !!state.indoors || inDungeon;
+    this.scene.environmentIntensity = inDungeon ? 0.08 : indoors ? 0.18 : 0.12 + solar.daylight * 0.38;
     if (inDungeon) {
       this.sun.intensity = 0.35;
       this.sun.position.set(player.x + 25, player.y + 45, player.z + 30);

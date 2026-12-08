@@ -318,11 +318,11 @@ export class ViewModel {
   }
 
   /** Dispara el retroceso (ataque). */
-  strike(heavy = false, weaponSpeed = 1) {
+  strike(heavy = false, weaponSpeed = 1, duration?: number) {
     const speed = Number.isFinite(weaponSpeed) ? Math.max(0.5, Math.min(2, weaponSpeed)) : 1;
-    this.recoil = heavy ? 1.4 : 1;
+    this.recoil = 0;
     this.swingT = 0;
-    this.swingDuration = (heavy ? 0.48 : 0.34) / speed;
+    this.swingDuration = duration ?? (heavy ? 0.48 : 0.34) / speed;
     this.swingPower = heavy ? 1.3 : 1;
   }
 
@@ -330,10 +330,17 @@ export class ViewModel {
     this.phase += dt * (sprinting ? 13 : moving ? 9 : 2.4);
     this.recoil = Math.max(0, this.recoil - dt * 3.6);
     if (this.swingPower > 0) {
+      const previous = this.swingT;
       this.swingT = Math.min(1, this.swingT + dt / this.swingDuration);
+      const impact = this.swingPower > 1 ? 0.55 : 0.47;
+      if (previous < impact && this.swingT >= impact) this.recoil = this.swingPower;
       if (this.swingT >= 1) this.swingPower = 0;
     }
-    const strike = Math.sin(Math.PI * this.swingT) * this.swingPower;
+    const wind = this.swingPower > 1 ? 0.41 : 0.30;
+    const stroke = this.swingT < wind
+      ? -0.32 * Math.sin(Math.PI * this.swingT / wind)
+      : Math.sin(Math.PI * (this.swingT - wind) / (1 - wind));
+    const strike = stroke * this.swingPower;
     const bobAmp = moving ? (sprinting ? 0.022 : 0.012) : 0.004;
     this.bob = Math.sin(this.phase) * bobAmp;
 

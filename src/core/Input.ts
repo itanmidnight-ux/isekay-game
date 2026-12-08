@@ -55,7 +55,12 @@ export class Input {
       const a = KEYMAP[e.code];
       if (a) this.down.delete(a);
     });
-    window.addEventListener('blur', () => { this.keys.clear(); this.down.clear(); });
+    window.addEventListener('blur', () => {
+      this.keys.clear(); this.down.clear(); this.presses.clear();
+      this.joy.x = this.joy.y = 0;
+      this.look.x = this.look.y = 0;
+      this.dragging = false;
+    });
 
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('mousedown', (e) => {

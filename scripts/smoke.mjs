@@ -78,9 +78,24 @@ try {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Page.navigate', { url: gameUrl });
   await waitFor(`document.querySelector('[data-a="new"]') && document.getElementById('boot').style.display === 'none'`, 60000);
+  const touch = async (selector) => {
+    const touchPoint = await evaluate(`(() => {
+      const bounds = document.querySelector('${selector}').getBoundingClientRect();
+      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    })()`);
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchPoint] });
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+
   const results = {};
+  results.lobbyHidesCombat = await evaluate(`document.querySelector('[data-upad-id="attack"]').getBoundingClientRect().width === 0
+    || getComputedStyle(document.querySelector('[data-upad-id="attack"]')).visibility === 'hidden'`);
   results.title = await evaluate(`document.querySelector('.rpg-game-title')?.textContent`);
 
+  await mkdir('/tmp/opencode', { recursive: true });
+  await sleep(350);
+  const lobbyShot = await send('Page.captureScreenshot', { format: 'png' });
+  await writeFile('/tmp/opencode/isekai-lobby.png', Buffer.from(lobbyShot.data, 'base64'));
   await evaluate(`document.querySelector('[data-a="new"]').click()`);
   await waitFor(`document.querySelector('[data-a="continue"]')`);
   await evaluate(`document.querySelector('[data-a="continue"]').click()`);
@@ -104,8 +119,19 @@ try {
   results.safeSpawnInteract = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
 
   results.firstPerson = await evaluate(`document.querySelector('.mui-root').classList.contains('mui-fp') && !document.querySelector('.mui-cam-btn')`);
-  await evaluate(`document.querySelector('[data-upad-id="attack"]').click()`);
-  await evaluate(`document.querySelector('[data-upad-id="block"]').click()`);
+  await touch('[data-upad-id="attack"]');
+  await sleep(900);
+  await touch('[data-upad-id="heavy"]');
+  await sleep(1150);
+  await touch('[data-upad-id="block"]');
+  results.attackButtonsReleased = await evaluate(`[...document.querySelectorAll('[data-upad-id="attack"],[data-upad-id="heavy"],[data-upad-id="block"]')].every(btn => btn.getAttribute('aria-pressed') === 'false')`);
+  await evaluate(`document.querySelector('[aria-label="Abrir mapa mundial"]').click()`);
+  await waitFor(`document.querySelector('.mui-map-canvas')?.getContext('2d').getImageData(200, 200, 1, 1).data[3] === 255`);
+  await evaluate(`document.querySelector('[aria-label="Centrar en jugador"]').click()`);
+  results.mapCenter = await evaluate(`document.querySelector('.mui-map-zoom-value')?.textContent === '200%'`);
+  await evaluate(`document.querySelector('[aria-label="Ver todo el mundo"]').click()`);
+  const mapShot = await send('Page.captureScreenshot', { format: 'png' });
+  await writeFile('/tmp/opencode/isekai-map.png', Buffer.from(mapShot.data, 'base64'));
   await evaluate(`document.querySelector('[aria-label="Abrir menú"]').click()`);
   await waitFor(`[...document.querySelectorAll('.mui-sheet button')].some(b => b.textContent.trim() === 'Guardar partida')`);
   await evaluate(`[...document.querySelectorAll('.mui-sheet button')].find(b => b.textContent.trim() === 'Guardar partida').click()`);
@@ -150,14 +176,7 @@ try {
   };
   const interactButton = '[data-upad-id="interact"]';
   const interactLabel = `document.querySelector('${interactButton}')?.getAttribute('aria-label')`;
-  const touchInteract = async () => {
-    const touchPoint = await evaluate(`(() => {
-      const bounds = document.querySelector('${interactButton}').getBoundingClientRect();
-      return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-    })()`);
-    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchPoint] });
-    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  };
+  const touchInteract = () => touch(interactButton);
 
   // Entrada occidental del gremio de Aldoria, de frente a la puerta.
   await loadAt([15.4, 0, 13], Math.PI / 2);
@@ -207,7 +226,7 @@ try {
   results.dungeonExited = true;
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
-  if (!results.skillSelectionStable || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  if (!results.lobbyHidesCombat || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;

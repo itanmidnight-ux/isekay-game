@@ -160,7 +160,6 @@ export class Player {
   private weaponOnLeft = false;
   private attackDuration = 0.55;
   private attackType: 'attack' | 'heavy' | 'cast' = 'attack';
-  private previousAttackTimer = 0;
   private forcedAction?: PlayerRuntime['action'];
   private forcedActionTimer = 0;
   private glbModel?: THREE.Group;
@@ -707,39 +706,27 @@ export class Player {
     }
   }
 
-  /** Gesto de conjuro explícito para sistemas de habilidades. */
-  playCast(duration = 0.8) {
-    this.runtime.attackTimer = Math.max(this.runtime.attackTimer, duration);
-    this.runtime.attackDuration = duration;
-    this.runtime.attackType = 'cast';
+  playAction(type: 'attack' | 'heavy' | 'cast', duration: number) {
+    const runtime = this.runtime;
+    runtime.attackTimer = runtime.attackDuration = duration;
+    runtime.attackType = this.attackType = type;
     this.attackDuration = duration;
-    this.attackType = 'cast';
+    if (runtime.mixer && runtime.useGLBAnimation) {
+      const name = type === 'cast' ? 'Cast' : type === 'heavy' && this.glbAnimations.some(clip => clip.name === 'HeavyAttack') ? 'HeavyAttack' : 'Attack';
+      runtime.currentAction?.fadeOut(0.1);
+      runtime.currentAction = playAnimation(runtime.mixer, this.glbAnimations, name, THREE.LoopOnce, 0.1) ?? undefined;
+    }
+  }
+
+  playCast(duration = 0.8) {
+    this.playAction('cast', duration);
     this.setAction('cast', duration);
   }
 
   update(dt: number, moving: boolean, sprinting: boolean) {
     const r = this.runtime;
     this.breathPhase += dt * 2.25;
-
-    // Update GLB animation mixer
-    if (r.mixer) {
-      r.mixer.update(dt);
-    }
-
-    // El temporizador de main.ts distingue 0.50 s (conjuro), 0.55 s (ataque) y 0.72 s (pesado).
-    if (r.attackTimer > 0 && this.previousAttackTimer <= 0) {
-      this.attackDuration = r.attackTimer;
-      this.attackType = r.attackTimer >= 0.68 ? 'heavy' : r.attackTimer <= 0.51 ? 'cast' : 'attack';
-      r.attackDuration = this.attackDuration;
-      r.attackType = this.attackType;
-      
-      // Play GLB attack animation
-      if (r.useGLBAnimation && r.mixer) {
-        const animName = this.attackType === 'heavy' ? 'Attack' : this.attackType === 'cast' ? 'Cast' : 'Attack';
-        playAnimation(r.mixer, this.glbAnimations, animName, THREE.LoopOnce, 0.1);
-      }
-    }
-    this.previousAttackTimer = r.attackTimer;
+    r.mixer?.update(dt);
 
     r.hitFlash = Math.max(0, r.hitFlash - dt);
     r.invulnerable = Math.max(0, r.invulnerable - dt);
@@ -920,7 +907,21 @@ export class Player {
       this.model.position.z = lerp(heavy ? 0.34 : 0.20, 0, t);
     }
 
-    if (this.weaponType === 'fists') {
+    const accent = Math.sin(Math.PI * clamp(p, 0, 1));
+    if (this.weaponType === 'spear') {
+      const thrust = Math.sin(Math.PI * clamp((p - 0.15) / 0.64, 0, 1));
+      r.rightArm.rotation.set(-1.05 - thrust * 0.57, 0.18, -0.25);
+      r.leftArm.rotation.set(-0.82 - thrust * 0.58, -0.16, 0.34);
+      r.body.rotation.y = -0.31 * accent;
+    } else if (this.weaponType === 'hammer' || this.weaponType === 'axe' || this.weaponType === 'greatsword') {
+      r.rightArm.rotation.z *= 0.38;
+      r.leftArm.rotation.x = r.rightArm.rotation.x * 0.85;
+      r.leftArm.rotation.z = 0.46 * accent;
+      r.body.rotation.x *= 1.5;
+    } else if (this.weaponType === 'dual') {
+      r.leftArm.rotation.x = r.rightArm.rotation.x * 0.78;
+      r.leftArm.rotation.z = -r.rightArm.rotation.z * 0.8;
+    } else if (this.weaponType === 'fists') {
       const extension = p < windupEnd ? -smoothstep(p / windupEnd) : p < strikeEnd ? lerp(-1, 1, smoothstep((p - windupEnd) / (strikeEnd - windupEnd))) : lerp(1, 0, smoothstep((p - strikeEnd) / (1 - strikeEnd)));
       r.rightArm.rotation.x = -1.15 + extension * 1.20;
       r.rightArm.rotation.z = -0.12;

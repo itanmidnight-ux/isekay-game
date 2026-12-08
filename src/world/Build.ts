@@ -180,6 +180,7 @@ export function pineTree(h: number, tint: number, trunk = 0x5a4030, detailed = f
   const darkTint = new THREE.Color(tint).multiplyScalar(0.84).getHex();
   const lightTint = new THREE.Color(tint).lerp(new THREE.Color(0xc8ef98), 0.14).getHex();
   p.push(cyl(0.08 + h * 0.012, 0.16 + h * 0.025, h * 0.42, 6, 0, h * 0.21, 0, trunk));
+  p[0].geo.userData.solidFootprint = true;
   if (detailed) {
     for (let level = 0; level < 4; level++) {
       const y = h * (0.27 + level * 0.14);
@@ -211,6 +212,7 @@ export function broadTree(h: number, tint: number, trunk = 0x6a4a34, detailed = 
   const shade = new THREE.Color(tint).multiplyScalar(0.85).getHex();
   const highlight = new THREE.Color(tint).lerp(new THREE.Color(0xfff0a8), 0.16).getHex();
   p.push(cyl(0.14, 0.28, h * 0.54, 7, 0, h * 0.27, 0, trunk));
+  p[0].geo.userData.solidFootprint = true;
   if (detailed) {
     for (let arm = 0; arm < 6; arm++) {
       const a = arm * Math.PI / 3 + rng() * 0.16;
@@ -241,6 +243,7 @@ export function broadTree(h: number, tint: number, trunk = 0x6a4a34, detailed = 
 export function deadTree(h: number, tint: number): Part[] {
   const p: Part[] = [];
   p.push(cyl(0.06, 0.18, h * 0.7, 5, 0, h * 0.35, 0, tint));
+  p[0].geo.userData.solidFootprint = true;
   p.push(cyl(0.03, 0.07, h * 0.35, 4, h * 0.12, h * 0.65, 0, tint, 0.6));
   p.push(cyl(0.03, 0.07, h * 0.3, 4, -h * 0.1, h * 0.6, 0.05, tint, -0.8));
   return p;
@@ -248,20 +251,27 @@ export function deadTree(h: number, tint: number): Part[] {
 export function cactus(h: number, tint: number): Part[] {
   const p: Part[] = [];
   p.push(cyl(0.28, 0.34, h, 7, 0, h / 2, 0, tint));
+  p[0].geo.userData.solidFootprint = true;
   p.push(cyl(0.16, 0.18, h * 0.42, 6, 0.34, h * 0.55, 0, tint, 0));
   const arm: Part = { geo: transform(new THREE.CylinderGeometry(0.16, 0.18, h * 0.3, 6), 0.34, h * 0.62, 0, 0, 0, Math.PI / 2), color: 0x6a8a4a };
   p.push(arm);
   return p;
 }
 export function rock(size: number, tint: number, rng: () => number = mulberry32(hash(`rock_${size}_${tint}`))): Part[] {
-  const g = new THREE.IcosahedronGeometry(size, 1);
+  const g = new THREE.IcosahedronGeometry(size, 2);
   const pos = g.attributes.position as THREE.BufferAttribute;
+  // Use directional noise so neighbouring triangles share the same surface.
+  const seed = rng() * Math.PI * 2;
   for (let i = 0; i < pos.count; i++) {
-    const f = 0.82 + rng() * 0.36;
-    pos.setXYZ(i, pos.getX(i) * f, pos.getY(i) * f * 0.7, pos.getZ(i) * f);
+    const x = pos.getX(i) / size, y = pos.getY(i) / size, z = pos.getZ(i) / size;
+    const bedding = Math.sin((y + x * 0.24 - z * 0.18) * 14 + seed) * 0.037;
+    const erosion = Math.sin(x * 4.8 + z * 2.3 + seed) * Math.cos(y * 5.6 + z * 4.4) * 0.12;
+    const f = 0.87 + bedding + erosion;
+    pos.setXYZ(i, x * size * f * 1.08, Math.max(-size * 0.43, y * size * f * 0.68), z * size * f);
   }
   g.computeVertexNormals();
   const part: Part = { geo: transform(g, 0, size * 0.35, 0), color: tint };
+  part.geo.userData.solidFootprint = true;
   return [part];
 }
 export function grassTuft(tint: number, rng: () => number = mulberry32(hash(`grass_${tint}`))): Part[] {
@@ -1114,12 +1124,13 @@ export function treeCluster(count: number, biome: string, rng: () => number = mu
     const h = 5 + rng() * 8;
     const offsetX = (rng() - 0.5) * 6;
     const offsetZ = (rng() - 0.5) * 6;
+    const detailRng = mulberry32(hash(`cluster:${offsetX}:${offsetZ}`));
     
     if (biome === 'forest' || biome === 'temperate') {
-      const trees = rng() < 0.6 ? pineTree(h, rng() < 0.5 ? 0x2f643e : 0x36503a, 0x5a4030, detailed, rng) : broadTree(h, 0x527943, 0x6a4a34, detailed, rng);
+      const trees = rng() < 0.6 ? pineTree(h, rng() < 0.5 ? 0x2f643e : 0x36503a, 0x5a4030, detailed, detailRng) : broadTree(h, 0x527943, 0x6a4a34, detailed, detailRng);
       for (const t of trees) { t.geo.translate(offsetX, 0, offsetZ); parts.push(t); }
     } else if (biome === 'mountain' || biome === 'snow') {
-      const trees = pineTree(h, biome === 'snow' ? 0x6b8790 : 0x365047, 0x5a4030, detailed, rng);
+      const trees = pineTree(h, biome === 'snow' ? 0x6b8790 : 0x365047, 0x5a4030, detailed, detailRng);
       for (const t of trees) { t.geo.translate(offsetX, 0, offsetZ); parts.push(t); }
     } else if (biome === 'swamp') {
       const trees = deadTree(4 + rng() * 3, 0x403b37);

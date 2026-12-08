@@ -48,10 +48,11 @@ function elemIcon(e: ElementKey): string {
 export interface UIState {
   player: PlayerSave;
   settings: Settings;
+  hasResume?: boolean;
   screen: 'title' | 'intro' | 'reincarnation' | 'creator' | 'game' | 'loading';
   creator: {
     name: string; appearance: Appearance; affinity: ElementKey; difficulty: PlayerSave['difficulty'];
-    skills: string[]; talents: string[]; passives: string[]; blessings: string[];
+    skills: string[]; talents: string[]; passives: string[]; blessings: string[]; sealedGift?: boolean;
   };
   activeQuest: string;
   trackedQuest?: string;
@@ -146,6 +147,7 @@ export class GameUI {
 
   render() {
     const s = this.state;
+    this.dialog.classList.toggle('rpg-lobby', s.screen === 'title');
     if (s.screen !== 'loading' && this.loadingTimer !== null) {
       clearInterval(this.loadingTimer);
       this.loadingTimer = null;
@@ -193,20 +195,19 @@ export class GameUI {
     const card = this.panel(`
       <div class="rpg-title-layout">
         <header class="rpg-brand">
-          <div class="rpg-title-mark" aria-hidden="true">✦</div>
           <div class="rpg-eyebrow">Rebirth of the Eternal World</div>
           <h1 class="rpg-game-title">ISEKAI</h1>
-          <p class="rpg-game-tagline">Tu destino no está escrito.<br><strong>Esta vez, elige quién serás.</strong></p>
+          <p class="rpg-game-tagline">Renace con un don secreto, acepta contratos del gremio o forma tu propia vida en Aldoria.</p>
         </header>
         <nav class="rpg-title-menu" aria-label="Menú principal">
           <button class="rpg-menu-btn rpg-menu-btn--primary" data-a="new"><span><b>Nueva partida</b><small>Comienza una nueva reencarnación</small></span><i>›</i></button>
-          <button class="rpg-menu-btn" data-a="load"><span><b>Continuar</b><small>Retoma tu última aventura</small></span><i>›</i></button>
+          ${this.state.hasResume ? '<button class="rpg-menu-btn" data-a="load"><span><b>Continuar</b><small>Retoma tu última aventura</small></span><i>›</i></button>' : ''}
           <button class="rpg-menu-btn" data-a="settings"><span><b>Ajustes</b><small>Calidad y preferencias</small></span><i>›</i></button>
           <button class="rpg-menu-btn" data-a="help"><span><b>Ayuda</b><small>Guía rápida del juego</small></span><i>›</i></button>
         </nav>
       </div>
       ${drawer}
-      <footer class="rpg-title-footer"><span>Calidad: <b>${quality === 'low' ? 'Baja' : quality === 'medium' ? 'Media' : 'Alta'}</b></span><span>Guardado local · Android & WebGL</span></footer>
+      <footer class="rpg-title-footer"><span>Calidad: <b>${quality === 'low' ? 'Baja' : quality === 'medium' ? 'Media' : 'Alta'}</b></span><span>Ilustración de Aldoria</span></footer>
     `, 'rpg-panel--title');
 
     card.querySelector('[data-a="new"]')?.addEventListener('click', () => { this.titleTab = 'none'; this.state.screen = 'intro'; this.render(); });
@@ -387,6 +388,10 @@ export class GameUI {
               <div id="creator-advanced-skills" class="rpg-skill-list"></div>
             </section>
           </div>
+          <label class="rpg-secret-gift">
+            <input id="creator-sealed-gift" type="checkbox" ${c.sealedGift ? 'checked' : ''}>
+            <span><b>Recibir un don sellado</b><small>Un poder vinculado a tu afinidad despertará al nivel 12. Solo tú puedes decidir si lo usas.</small></span>
+          </label>
           <section class="rpg-gifts-grid">
             <details class="rpg-details"><summary>Talentos <span>${c.talents.length}/1</span></summary><div id="creator-talents" class="rpg-choice-list"></div></details>
             <details class="rpg-details"><summary>Pasivas <span>${c.passives.length}/2</span></summary><div id="creator-passives" class="rpg-choice-list"></div></details>
@@ -400,6 +405,9 @@ export class GameUI {
       </footer>
     `, 'rpg-panel--creator');
 
+    card.querySelector<HTMLInputElement>('#creator-sealed-gift')?.addEventListener('change', event => {
+      c.sealedGift = (event.currentTarget as HTMLInputElement).checked;
+    });
     this.refreshCreatorSummary(card, c);
     this.renderCreatorSkillPool(card.querySelector('#creator-basic-skills')!, BASIC_SKILL_POOL, false);
     this.renderCreatorSkillPool(card.querySelector('#creator-advanced-skills')!, ADVANCED_SKILL_POOL, true);

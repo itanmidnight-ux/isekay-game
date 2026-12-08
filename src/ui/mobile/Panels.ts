@@ -532,11 +532,15 @@ export class Panels {
     const controls = el('div', { class: 'mui-map-controls' });
     const zoomOut = el('button', { class: 'mui-map-zoom-btn', type: 'button', text: '−', aria: { label: 'Alejar' }, on: { click: () => this.adjustZoom(canvas, map, -0.25) } });
     const zoomIn = el('button', { class: 'mui-map-zoom-btn', type: 'button', text: '+', aria: { label: 'Acercar' }, on: { click: () => this.adjustZoom(canvas, map, 0.25) } });
-    const zoomReset = el('button', { class: 'mui-map-zoom-btn', type: 'button', text: '⌂', aria: { label: 'Centrar en jugador' }, on: { click: () => { this.mapZoom = 1; this.mapFocus = null; this.drawMap(canvas, map); } } });
+    const zoomReset = el('button', { class: 'mui-map-zoom-btn', type: 'button', text: '⌂', aria: { label: 'Ver todo el mundo' }, on: { click: () => { this.mapZoom = 1; this.mapFocus = null; this.drawMap(canvas, map); } } });
     const zoomLabel = el('span', { class: 'mui-map-zoom-value', text: Math.round(this.mapZoom * 100) + '%' });
     controls.appendChild(zoomOut);
     controls.appendChild(zoomIn);
     controls.appendChild(zoomReset);
+    controls.appendChild(el('button', { class: 'mui-map-zoom-btn', type: 'button', text: '◎', aria: { label: 'Centrar en jugador' }, on: { click: () => {
+      const player = this.playerXY(map);
+      if (player) { this.mapFocus = { x: player[0], z: player[1] }; this.mapZoom = 2; this.drawMap(canvas, map); }
+    } } }));
     controls.appendChild(zoomLabel);
     wrap.appendChild(controls);
 
@@ -567,13 +571,35 @@ export class Panels {
     }
     wrap.appendChild(list);
 
-    // Click en canvas para centrar
-    canvas.addEventListener('click', (ev) => {
-      const rect = canvas.getBoundingClientRect();
-      const x = ev.clientX - rect.left;
-      const z = ev.clientY - rect.top;
-      this.handleMapClick(canvas, map, x, z);
+    let drag: { id: number; x: number; y: number; moved: boolean } | undefined;
+    canvas.addEventListener('pointerdown', event => {
+      if (drag) return;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+      canvas.setPointerCapture(event.pointerId);
     });
+    canvas.addEventListener('pointermove', event => {
+      if (drag?.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag = { id: drag.id, x: event.clientX, y: event.clientY, moved: true };
+      const rect = canvas.getBoundingClientRect();
+      const { scale, offX, offZ } = this.mapTransform(canvas, map);
+      this.mapFocus = {
+        x: (canvas.width / 2 - offX - dx * canvas.width / rect.width) / scale,
+        z: (canvas.height / 2 - offZ - dy * canvas.height / rect.height) / scale,
+      };
+      this.drawMap(canvas, map);
+    });
+    canvas.addEventListener('pointerup', event => {
+      if (drag?.id !== event.pointerId) return;
+      if (!drag.moved) {
+        const rect = canvas.getBoundingClientRect();
+        this.handleMapClick(canvas, map, (event.clientX - rect.left) * canvas.width / rect.width,
+          (event.clientY - rect.top) * canvas.height / rect.height);
+      }
+      drag = undefined;
+    });
+    canvas.addEventListener('lostpointercapture', event => { if (drag?.id === event.pointerId) drag = undefined; });
 
     requestAnimationFrame(() => this.drawMap(canvas, map));
     return wrap;
@@ -591,90 +617,45 @@ export class Panels {
     this.drawMap(canvas, map);
   }
 
+  private mapTransform(canvas: HTMLCanvasElement, map: MobileMapView) {
+    const { width: w, height: h } = canvas;
+    const { minX = -1500, maxX = 1500, minZ = -1500, maxZ = 1500 } = map.terrain ?? {};
+    const scale = Math.min((w - 48) / (maxX - minX), (h - 48) / (maxZ - minZ)) * this.mapZoom;
+    const focusX = this.mapFocus?.x ?? (minX + maxX) / 2;
+    const focusZ = this.mapFocus?.z ?? (minZ + maxZ) / 2;
+    return { scale, offX: w / 2 - focusX * scale, offZ: h / 2 - focusZ * scale };
+  }
+
   private handleMapClick(canvas: HTMLCanvasElement, map: MobileMapView, clickX: number, clickY: number) {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const w = canvas.width, h = canvas.height;
-    const pois = map.pois || [];
-    const player = this.playerXY(map);
-    const xs: number[] = pois.map((p) => p.x);
-    const zs: number[] = pois.map((p) => p.z);
-    if (player) { xs.push(player[0]); zs.push(player[1]); }
-    if (!xs.length) return;
-    const minX = Math.min(...xs), maxX = Math.max(...xs);
-    const minZ = Math.min(...zs), maxZ = Math.max(...zs);
-    const spanX = Math.max(1, maxX - minX), spanZ = Math.max(1, maxZ - minZ);
-    const pad = 24;
-    const sx = (w - pad * 2) / spanX;
-    const sz = (h - pad * 2) / spanZ;
-    const scale = Math.min(sx, sz) * this.mapZoom;
-    const focusX = player?.[0] ?? (minX + maxX) * 0.5;
-    const focusZ = player?.[1] ?? (minZ + maxZ) * 0.5;
-    const offX = w * 0.5 - focusX * scale;
-    const offZ = h * 0.5 - focusZ * scale;
-    const worldX = (clickX - offX) / scale;
-    const worldZ = (clickY - offZ) / scale;
-    this.mapFocus = { x: worldX, z: worldZ };
+    const { scale, offX, offZ } = this.mapTransform(canvas, map);
+    this.mapFocus = { x: (clickX - offX) / scale, z: (clickY - offZ) / scale };
     this.drawMap(canvas, map);
   }
 
   private drawMap(canvas: HTMLCanvasElement, map: MobileMapView) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const w = canvas.width, h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#07050f';
+    const w = canvas.width, h = canvas.height, pad = 24;
+    ctx.fillStyle = '#132328';
     ctx.fillRect(0, 0, w, h);
-
-    const pois = map.pois || [];
-    const player = this.playerXY(map);
-    const xs: number[] = pois.map((p) => p.x);
-    const zs: number[] = pois.map((p) => p.z);
-    if (player) { xs.push(player[0]); zs.push(player[1]); }
-    // El mapa representa el mundo completo, no solo los POI cercanos. Los
-    // radios regionales fijan sus límites aunque aún no se hayan descubierto.
-    for (const region of map.regions || []) {
-      if (!region.center) continue;
-      const radius = region.radius ?? 120;
-      xs.push(region.center[0] - radius, region.center[0] + radius);
-      zs.push(region.center[1] - radius, region.center[1] + radius);
-    }
-    if (!xs.length) {
-      ctx.fillStyle = '#8f86a8';
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Sin datos del mapa', w / 2, h / 2);
-      return;
-    }
-    const minX = Math.min(...xs), maxX = Math.max(...xs);
-    const minZ = Math.min(...zs), maxZ = Math.max(...zs);
-    const spanX = Math.max(1, maxX - minX), spanZ = Math.max(1, maxZ - minZ);
-    const pad = 24;
-    const sx = (w - pad * 2) / spanX;
-    const sz = (h - pad * 2) / spanZ;
-    const scale = Math.min(sx, sz) * this.mapZoom;
-    // Usar mapFocus si está establecido (click del usuario), si no, centrar en jugador
-    const focusX = this.mapFocus?.x ?? player?.[0] ?? (minX + maxX) * 0.5;
-    const focusZ = this.mapFocus?.z ?? player?.[1] ?? (minZ + maxZ) * 0.5;
-    const offX = w * 0.5 - focusX * scale;
-    const offZ = h * 0.5 - focusZ * scale;
+    const { scale, offX, offZ } = this.mapTransform(canvas, map);
     const px = (x: number) => x * scale + offX;
     const pz = (z: number) => z * scale + offZ;
-
-    // Regiones de fondo: permiten leer la geografía completa antes de visitar
-    // cada zona y evitan que el mapa parezca vacío fuera de Aldoria.
-    for (const region of map.regions || []) {
-      if (!region.center) continue;
-      const radius = region.radius ?? 120;
-      ctx.fillStyle = region.discovered ? 'rgba(86,124,98,0.22)' : 'rgba(46,42,64,0.28)';
-      ctx.strokeStyle = region.discovered ? 'rgba(141,205,155,0.55)' : 'rgba(120,108,150,0.28)';
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(px(region.center[0]), pz(region.center[1]), radius * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = region.discovered ? '#c9e8cf' : '#77708d';
-      ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(region.name, px(region.center[0]), pz(region.center[1]));
+    const terrain = map.terrain;
+    if (terrain) {
+      ctx.drawImage(terrain.image, px(terrain.minX), pz(terrain.minZ),
+        (terrain.maxX - terrain.minX) * scale, (terrain.maxZ - terrain.minZ) * scale);
+      ctx.strokeStyle = '#e5c998';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      for (const { a, b } of terrain.roads) {
+        ctx.moveTo(px(a.x), pz(a.y));
+        ctx.lineTo(px(b.x), pz(b.y));
+      }
+      ctx.stroke();
     }
-
+    const pois = map.pois ?? [];
+    const player = this.playerXY(map);
     ctx.strokeStyle = 'rgba(214,186,128,0.18)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
@@ -684,17 +665,38 @@ export class Panels {
       ctx.beginPath(); ctx.moveTo(pad, gz); ctx.lineTo(w - pad, gz); ctx.stroke();
     }
 
-    for (const p of pois) {
-      ctx.fillStyle = p.kind === 'town' ? '#e8c37a' : p.kind === 'dungeon' ? '#c56bff' : '#7fc4ff';
+    const labelBoxes: { x: number; y: number; half: number }[] = [];
+    const priority = (kind: string) => kind === 'town' ? 0 : kind === 'dungeon' ? 1 : kind === 'boss' ? 2 : 3;
+    ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+    for (const p of [...pois].sort((a, b) => priority(a.kind ?? '') - priority(b.kind ?? ''))) {
+      const x = px(p.x), y = pz(p.z);
+      if (x < 5 || x > w - 5 || y < 5 || y > h - 5) continue;
+      ctx.fillStyle = p.kind === 'town' ? '#f3cd84' : p.kind === 'dungeon' ? '#c78dff' : p.kind === 'boss' ? '#ff6782' : '#98cffa';
       ctx.beginPath();
-      ctx.arc(px(p.x), pz(p.z), 4, 0, Math.PI * 2);
+      if (p.kind === 'dungeon') {
+        ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y + 3); ctx.lineTo(x - 4, y + 3);
+      } else if (p.kind === 'boss') {
+        ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y);
+      } else ctx.arc(x, y, 3, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#cfc6e6';
-      ctx.font = '10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(p.name, px(p.x), pz(p.z) - 7);
+      const half = ctx.measureText(p.name).width / 2 + 3;
+      if (x - half < 0 || x + half > w || y < 15 || labelBoxes.some(label =>
+        Math.abs(label.y - y) < 12 && Math.abs(label.x - x) < label.half + half)) continue;
+      labelBoxes.push({ x, y, half });
+      ctx.strokeStyle = '#132328'; ctx.lineWidth = 2.5;
+      ctx.strokeText(p.name, x, y - 7);
+      ctx.fillStyle = '#f9ead5';
+      ctx.fillText(p.name, x, y - 7);
     }
 
+    const zoomValue = canvas.parentElement?.querySelector('.mui-map-zoom-value');
+    if (zoomValue) zoomValue.textContent = Math.round(this.mapZoom * 100) + '%';
+    const bar = Math.max(20, Math.round(80 / scale / 100) * 100);
+    const barX = 18, barY = h - 18;
+    ctx.fillStyle = '#fff0d7'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillRect(barX, barY, bar * scale, 2);
+    ctx.fillText(bar >= 1000 ? `${bar / 1000} km` : `${bar} m`, barX, barY - 4);
+    ctx.textAlign = 'center'; ctx.fillText('N', w - 18, 20);
     if (player) {
       ctx.fillStyle = '#5ddc7a';
       ctx.beginPath();

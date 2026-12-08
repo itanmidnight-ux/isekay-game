@@ -11,6 +11,7 @@ export interface CreatorState {
   talents: string[];
   passives: string[];
   blessings: string[];
+  sealedGift?: boolean;
 }
 
 export interface CreatorTalent {
@@ -135,7 +136,7 @@ export function creatorToPlayer(state: CreatorState): PlayerSave {
     discovered: ['aldoria'], codex: [], playTime: 0, day: 1, hour: 8,
     blessings: [...state.blessings], talents: [...state.talents], passives: [...state.passives],
     deaths: 0, kills: 0, unlockedRecipes: ['r_pocion_menor', 'r_pan_duro', 'r_espada_oxidada'],
-    ownedHomes: [], story: 'prologue', flags: [],
+    ownedHomes: [], story: 'prologue', flags: state.sealedGift ? ['sealed_gift'] : [],
   };
 }
 
@@ -148,3 +149,19 @@ export function schoolSkills(school: string) {
 }
 
 export { SCHOOLS };
+
+/** The chosen affinity determines a private ability without advertising it to NPCs. */
+export function awakenSealedGift(player: Pick<PlayerSave, 'level' | 'affinity' | 'skills' | 'flags'>) {
+  if (player.level < 12 || !player.flags.includes('sealed_gift') || player.flags.includes('sealed_gift_awakened')) return;
+  const choices: Partial<Record<ElementKey, string>> = {
+    fire: 'ataque_fuego_intenso', ice: 'toque_helado', water: 'corriente_agua', earth: 'onda_impacto',
+    wind: 'rafaga_viento', light: 'sanacion_mayor', dark: 'cortada_sombra',
+  };
+  const id = choices[player.affinity] ?? 'escudo_arcano';
+  const skill = SKILLS.find(candidate => candidate.id === id)!;
+  const known = player.skills.find(candidate => candidate.id === id);
+  if (known) known.rank = Math.min(skill.maxRank, known.rank + 1);
+  else player.skills.push({ id, rank: 2, xp: 0 });
+  player.flags.push('sealed_gift_awakened');
+  return skill;
+}

@@ -107,6 +107,11 @@ export class MobileUI {
   private sprintActive = false;
   private firstPerson = true;
   private hudTimer = 0;
+  private readonly resetTouches = () => {
+    this.joystick?.reset();
+    this.unifiedPad?.reset();
+    this.lookPointerId = null;
+  };
   private lookPointerId: number | null = null;
   private lookLastX = 0;
   private lookLastY = 0;
@@ -297,7 +302,7 @@ export class MobileUI {
 
     this.topRightEl = el('div', { class: 'mui-topright' }, [
       // Minimap removed from HUD per requirements
-      el('div', { class: 'mui-btnrow' }, [this.lockBtn, this.mapBtn, this.fsBtn, this.menuBtn]),
+      el('div', { class: 'mui-btnrow' }, [this.lockBtn, this.mapBtn, ...(document.fullscreenEnabled ? [this.fsBtn] : []), this.menuBtn]),
       this.sprintBtn,
     ]);
   }
@@ -334,7 +339,8 @@ export class MobileUI {
 
     this.unifiedPad = new UnifiedPad({
       onAttack: () => { vibrate(10); this.input.press('attack'); },
-      onSkill: (index) => { vibrate(10); this.adapter.useSkill?.(index); },
+      onHeavy: () => { vibrate(14); this.input.press('heavy'); },
+      onSkill: (index) => { if (!this.controlsBlocked) { vibrate(10); this.adapter.useSkill?.(index); } },
       onSkillPick: (index) => this.openSkillPicker(index < 0 ? 0 : index),
       onInteract: () => { vibrate(10); this.input.press('interact'); },
       onBlock: (hold) => { if (hold) this.input.press('block'); else this.input.down.delete('block'); },
@@ -380,6 +386,8 @@ export class MobileUI {
     window.addEventListener('pointermove', this.onCanvasPointerMove, { passive: false });
     window.addEventListener('pointerup', this.onCanvasPointerUp);
     window.addEventListener('pointercancel', this.onCanvasPointerUp);
+    window.addEventListener('blur', this.resetTouches);
+    document.addEventListener('visibilitychange', this.resetTouches);
   }
 
   private onCanvasPointerDown = (ev: PointerEvent) => {
@@ -417,6 +425,7 @@ export class MobileUI {
 
   update(dt: number) {
     if (!this.gameplayVisible) return;
+    this.root.classList.toggle('mui-overlay-open', this.controlsBlocked);
     this.unifiedPad.update(dt);
     // Minimap no se muestra en HUD, solo en panel de mapa
 
@@ -554,11 +563,15 @@ export class MobileUI {
     this.liveEl.textContent = text;
   }
 
-  openPanel(id: PanelId, target = 0) { this.panels.open(id, target); }
+  openPanel(id: PanelId, target = 0) {
+    this.unifiedPad.reset(); this.joystick.reset(); this.lookPointerId = null;
+    this.panels.open(id, target);
+  }
   openSkillPicker(target = 0) { this.panels.open('skillpicker', target); }
   closePanel() { this.panels.close(); }
-  togglePanel(id: PanelId) { if (this.panels.openId === id) this.panels.close(); else this.panels.open(id); }
+  togglePanel(id: PanelId) { if (this.panels.openId === id) this.panels.close(); else this.openPanel(id); }
   get panelOpen(): boolean { return this.panels.isOpen; }
+  get controlsBlocked(): boolean { return this.panelOpen || this.dialogueEl.style.display !== 'none'; }
 
   handleBack(): boolean {
     if (this.dialogueEl.style.display !== 'none') { this.hideDialogue(); return true; }
@@ -566,6 +579,7 @@ export class MobileUI {
   }
 
   setDialogue(speaker: string, text: string, choices: { text: string; onPick?: () => void }[] = []) {
+    this.resetTouches();
     this.dialogueNameEl.textContent = speaker;
     this.dialogueTextEl.textContent = text;
     clear(this.dialogueChoicesEl);
@@ -582,7 +596,7 @@ export class MobileUI {
   setGameplayVisible(visible: boolean) {
     this.gameplayVisible = visible;
     this.root.classList.toggle('mui-hud-hidden', !visible);
-    if (!visible) { this.setSprintActive(false); this.panels.close(); this.hideDialogue(); this.joystick.reset(); this.lookPointerId = null; }
+    if (!visible) { this.setSprintActive(false); this.panels.close(); this.hideDialogue(); this.joystick.reset(); this.unifiedPad.reset(); this.lookPointerId = null; }
   }
   isGameplayVisible(): boolean { return this.gameplayVisible; }
 
@@ -602,7 +616,6 @@ export class MobileUI {
     this.sprintBtn.classList.toggle('pressed', active);
     this.sprintBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
     this.sprintBtn.setAttribute('aria-label', active ? 'Dejar de correr' : 'Correr');
-    this.unifiedPad.updateSprint?.(active);
   }
 
   toggleLock() { const locked = !!this.adapter.toggleLock?.(); this.lockBtn.classList.toggle('pressed', locked); this.lockBtn.setAttribute('aria-pressed', locked ? 'true' : 'false'); this.root.classList.toggle('mui-lock', locked); }
@@ -641,7 +654,8 @@ export class MobileUI {
   }
 
   private toggleFullscreen() {
-    try { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); } catch { /* ignore */ }
+    const request = document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.();
+    request?.catch(() => this.notify('Pantalla completa no disponible', 'warn'));
   }
 
   destroy() {
@@ -650,6 +664,8 @@ export class MobileUI {
     window.removeEventListener('pointermove', this.onCanvasPointerMove);
     window.removeEventListener('pointerup', this.onCanvasPointerUp);
     window.removeEventListener('pointercancel', this.onCanvasPointerUp);
+    window.removeEventListener('blur', this.resetTouches);
+    document.removeEventListener('visibilitychange', this.resetTouches);
     this.unifiedPad.destroy();
     this.minimap.destroy();
     this.panels.destroy();

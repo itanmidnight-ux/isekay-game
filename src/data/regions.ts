@@ -98,6 +98,20 @@ export const REGIONS: RegionDef[] = [
     enemies: ['senor_demonio', 'dragon_joven', 'no_muerto_rey', 'espectro'],
     desc: 'La realidad se deshilacha. Ruinas imposibles, geometría que respira y algo que observa.',
   },
+  {
+    id: 'frontera_ambar', name: 'Frontera del Ámbar', subtitle: 'Puertos de montaña y polvo dorado',
+    center: [2320, 890], radius: 620, biome: 'desert', color: 0xad8b56, accent: 0xd9b278,
+    danger: 5, level: [19, 35], music: 'desert', weather: ['clear', 'storm'],
+    enemies: ['bandido', 'bandido_alto', 'golem_piedra', 'oso_caverna'],
+    desc: 'La última ruta de caravanas termina ante una fortaleza excavada en la meseta.',
+  },
+  {
+    id: 'cordillera_bruma', name: 'Cordillera de la Bruma', subtitle: 'Al norte de las rutas conocidas',
+    center: [-410, -2280], radius: 600, biome: 'mountain', color: 0x657174, accent: 0xbebbbb,
+    danger: 7, level: [31, 46], music: 'mountain', weather: ['clear', 'snow', 'fog'],
+    enemies: ['oso_caverna', 'pantera_nocturna', 'golem_piedra', 'lobo_sombra'],
+    desc: 'El viejo camino de la cantera cruza laderas frías hasta una galería abandonada.',
+  },
 ];
 
 export const POIS: PoiDef[] = [
@@ -151,6 +165,8 @@ export const POIS: PoiDef[] = [
   { id: 'bazar_negro', name: 'Bazar Negro', kind: 'ruin', region: 'ciudades_comerciales', pos: [1280, 1220], level: 14, desc: 'Mercancía que no aparece en los registros.' },
 
   { id: 'abismo', name: 'El Abismo Durmiente', kind: 'boss', region: 'territorio_desconocido', pos: [-1400, -1180], level: 68, desc: 'El lugar donde la reencarnación comenzó.' },
+  { id: 'fortaleza_ambar', name: 'Fortaleza del Ámbar', kind: 'dungeon', region: 'frontera_ambar', pos: [2380, 960], level: 26, dungeon: 'fortaleza_ambar', desc: 'Contrabandistas y guardianes de piedra ocupan la fortaleza de la meseta.' },
+  { id: 'mina_bruma', name: 'Galerías de la Bruma', kind: 'dungeon', region: 'cordillera_bruma', pos: [-430, -2370], level: 36, dungeon: 'mina_bruma', desc: 'Una cantera cubierta de niebla guarda excavaciones que aún respiran.' },
 ];
 
 export function regionAt(x: number, z: number): RegionDef {

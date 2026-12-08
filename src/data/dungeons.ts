@@ -26,6 +26,8 @@ export const DUNGEONS: Record<string, DungeonDef> = {
   corazon_maldito: { id: 'corazon_maldito', name: 'Corazón del Bosque Maldito', level: 32, floors: 4, theme: 'forest', enemies: ['espectro', 'arania_gigante'], boss: 'espiritu_bosque' },
   caverna_hielo: { id: 'caverna_hielo', name: 'Caverna de Hielo Eterno', level: 40, floors: 4, theme: 'ice', enemies: ['lobo_alfa', 'elemental_agua'], boss: 'dragon_mediano' },
   coliseo: { id: 'coliseo', name: 'Coliseo de las Llanuras', level: 16, floors: 3, theme: 'ruin', enemies: ['goblin_guerrero', 'orco_guerrero'], boss: 'orco_elite' },
+  fortaleza_ambar: { id: 'fortaleza_ambar', name: 'Fortaleza del Ámbar', level: 26, floors: 3, theme: 'ruin', enemies: ['bandido_alto', 'golem_piedra'], boss: 'orco_elite' },
+  mina_bruma: { id: 'mina_bruma', name: 'Galerías de la Bruma', level: 36, floors: 3, theme: 'mine', enemies: ['oso_caverna', 'pantera_nocturna', 'golem_piedra'], boss: 'bestia_abismo' },
 };
 
 export function dungeonById(id?: string) { return id ? DUNGEONS[id] : undefined; }

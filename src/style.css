@@ -587,3 +587,31 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 
 /* Formato de monedas en HUD desktop */
 #core-hud .mui-gold { font-variant-numeric: tabular-nums; }
+
+.rpg-screen.rpg-lobby {
+  background: linear-gradient(90deg, rgba(6, 13, 14, .23), rgba(6, 11, 13, .65) 65%, #091214d9),
+    url('../assets/UI/aldoria-lobby.webp') center 53% / cover no-repeat;
+}
+.rpg-lobby .rpg-panel--title {
+  width: min(1070px, 100%);
+  background: linear-gradient(100deg, #121d1cc2, #101b1ceb);
+  border-color: #9d8a60;
+  border-radius: 14px;
+}
+.rpg-lobby .rpg-brand { text-align: left; padding: clamp(0px, 3vw, 32px); }
+.rpg-lobby .rpg-game-title { font-family: Georgia, serif; font-weight: 600; color: #f6e7c6; letter-spacing: .14em; text-shadow: 0 4px 18px #0a110e; }
+.rpg-lobby .rpg-eyebrow, .rpg-lobby .rpg-menu-btn i { color: #d5b782; }
+.rpg-lobby .rpg-game-tagline { max-width: 33ch; color: #e2ded1; }
+.rpg-lobby .rpg-menu-btn { background: #233332; border-color: #687a70; }
+.rpg-lobby .rpg-menu-btn--primary { background: #ab8953; color: #101716; border-color: #d7bb82; }
+.rpg-lobby .rpg-menu-btn small { color: #cfd5cb; }
+.rpg-lobby .rpg-menu-btn--primary small, .rpg-lobby .rpg-menu-btn--primary i { color: #28302a; }
+.rpg-secret-gift {
+  display: flex; gap: 10px; align-items: flex-start; margin: 10px 0;
+  padding: 8px 12px; border: 1px solid #6f5c82; border-radius: 10px;
+}
+.rpg-secret-gift input { margin-top: 4px; accent-color: #ccad70; }
+.rpg-secret-gift small { display: block; color: #c9badb; }
+@media (prefers-reduced-motion: reduce) {
+  .rpg-lobby .rpg-panel { animation: none; }
+}

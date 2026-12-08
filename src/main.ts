@@ -1,3 +1,5 @@
+import { buildSkyReflections } from './render/SkyReflections';
+import { sweepMovement } from './core/SweptMovement';
 import { DoorPanel } from './world/DoorPanel';
 import * as THREE from 'three';
 import './style.css';
@@ -11,7 +13,7 @@ import { World } from './game/World';
 import { CombatSystem, getsAdventurerKillRewards, type CombatCredit } from './game/Combat';
 import { Progression } from './game/Progression';
 import { GameUI, type UIState } from './game/UI';
-import { creatorToPlayer, createCreatorState } from './game/Creator';
+import { awakenSealedGift, creatorToPlayer, createCreatorState } from './game/Creator';
 import { RpgSystems } from './systems/RpgSystems';
 import type { TransactionResult } from './systems/Economy';
 import { ITEM_BY_ID, ITEMS, RECIPES } from './data/items';
@@ -159,6 +161,7 @@ class Game {
 
   async init() {
     await this.save.init();
+    this.state.hasResume = !!await this.save.loadAuto();
     const savedSettings = await this.save.loadSettings();
     if (savedSettings) Object.assign(settings, savedSettings);
     this.setupRenderer();
@@ -249,10 +252,23 @@ class Game {
     return Math.min(base, cap) * (settings.renderScale || 1) * this.dynamicScale;
   }
 
+  private skyReflections?: THREE.WebGLRenderTarget;
+
+  private configureReflections() {
+    if (settings.quality === 'low') {
+      this.scene.environment = null;
+      return;
+    }
+    this.skyReflections ??= buildSkyReflections(this.renderer);
+    this.scene.environment = this.skyReflections.texture;
+    this.scene.environmentIntensity = 0.45;
+  }
+
   setupScene() {
     const width = Math.max(1, window.visualViewport?.width ?? window.innerWidth);
     const height = Math.max(1, window.visualViewport?.height ?? window.innerHeight);
     this.scene.background = new THREE.Color(0x8db9df);
+    this.configureReflections();
     this.scene.fog = new THREE.FogExp2(0xa9c8df, 0.0042);
     this.camera = new THREE.PerspectiveCamera(58, width / height, 0.1, 700);
     this.camera.position.set(0, 8, 18);
@@ -472,6 +488,7 @@ class Game {
         affinity: this.playerSave.affinity, difficulty: this.playerSave.difficulty,
       } : null,
       map: () => ({
+        terrain: this.world.cartography(),
         regions: REGIONS.map(r => ({
           id: r.id, name: r.name, discovered: this.playerSave?.discovered.includes(r.id),
           danger: r.danger, level: r.level, center: r.center, radius: r.radius,
@@ -575,6 +592,7 @@ class Game {
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.shadowMap.enabled = settings.quality !== 'low';
     this.world?.setQuality(settings.quality);
+    this.configureReflections();
     this.audio.setVolumes(settings.music, settings.sfx);
     this.mobile?.applySettings(settings);
   }
@@ -614,6 +632,7 @@ class Game {
     if (this.dungeon) this.exitDungeon();
     if (this.interiors.current) this.exitBuilding(true);
     this.playerSave = save;
+    this.awakenPrivateGift(save);
     this.homeStorage.load(save.homeStorage);
     this.gameTime = Number.isFinite(save.worldState?.gameTime) ? Math.max(0, save.worldState!.gameTime) : 0;
     this.mining.load(save.worldState?.mines);
@@ -643,6 +662,7 @@ class Game {
 
   enterGame() {
     if (!this.playerSave) return;
+    this.pendingStrike = this.queuedAttack = undefined;
     this.npcs.setParty(this.playerSave.companions ?? []);
     if (this.player) {
       this.scene.remove(this.player.root);
@@ -929,6 +949,8 @@ class Game {
     return hasNpcLineOfSight(from.x, from.z, to.x, to.z, (x, z, radius) => this.collisionAt(x, z, radius));
   }
 
+  private readonly playerCollision = (x: number, z: number, radius: number) => this.collisionAt(x, z, radius);
+
   handleMovement(dt: number) {
     const p = this.player!;
     const save = this.playerSave!;
@@ -942,7 +964,8 @@ class Game {
     // No llamar aquí a takeLook(): antes descartaba el gesto y la cámara
     // parecía completamente bloqueada al jugar con el dedo derecho.
     this.cameraYaw = this.rig.yaw;
-    const mx = this.input.move.x, my = this.input.move.y;
+    const controlsBlocked = this.mobile?.controlsBlocked;
+    const mx = controlsBlocked ? 0 : this.input.move.x, my = controlsBlocked ? 0 : this.input.move.y;
     const len = Math.hypot(mx, my);
     if (len > 0.08) {
       // forward es la dirección a la que MIRA la cámara, no la posición
@@ -954,15 +977,14 @@ class Game {
       const locomotion = locomotionProfile(this.input.isDown('sprint'), blocking, p.runtime.stamina);
       const sprint = locomotion.sprinting;
       const speed = locomotion.speed * (p.runtime.slowTimer > 0 ? p.runtime.slowFactor : 1);
-      const next = p.root.position.clone().addScaledVector(dir, speed * dt);
-      const moved = !this.collisionAt(next.x, next.z, 0.45);
-      if (moved) {
-        p.root.position.x = next.x;
-        p.root.position.z = next.z;
-      }
+      const position = p.root.position;
+      const [x, z] = sweepMovement(position.x, position.z, dir.x * speed * dt, dir.z * speed * dt, 0.45, this.playerCollision, true);
+      const dx = x - position.x, dz = z - position.z;
+      const moved = Math.abs(dx) + Math.abs(dz) > 0.0001;
+      position.x = x; position.z = z;
       if (moved && !blocking && sprint) p.runtime.stamina = Math.max(0, p.runtime.stamina - dt * 12);
       else if (!blocking) p.runtime.stamina = Math.min(100, p.runtime.stamina + dt * 5);
-      p.runtime.velocity.copy(dir).multiplyScalar(moved ? speed : 0);
+      p.runtime.velocity.set(dx / dt, 0, dz / dt);
       p.turnTo(Math.atan2(dir.x, dir.z), dt);
       if (moved && p.runtime.grounded) {
         this.footstepTimer -= dt;
@@ -976,7 +998,7 @@ class Game {
       if (!this.input.isDown('block')) p.runtime.stamina = Math.min(100, p.runtime.stamina + dt * 12);
     }
     const ground = this.groundAt(p.root.position.x, p.root.position.z);
-    if (this.input.consume('jump') && p.runtime.grounded) {
+    if (this.input.consume('jump') && p.runtime.grounded && !controlsBlocked) {
       p.runtime.vy = 7.5; p.runtime.grounded = false; this.audio.jump();
     }
     if (!p.runtime.grounded) {
@@ -989,78 +1011,86 @@ class Game {
       p.root.position.y = ground;
     }
 
-    if (p.runtime.stamina >= 25 && this.input.consume('dodge')) {
+    if (this.input.consume('dodge') && p.runtime.stamina >= 25 && !controlsBlocked) {
       p.runtime.stamina -= 25; p.runtime.dodgeTimer = 0.42; p.runtime.invulnerable = 0.35;
       const dir = p.runtime.velocity.lengthSq() > 0.2
         ? p.runtime.velocity.clone().normalize()
         : new THREE.Vector3(Math.sin(p.root.rotation.y), 0, Math.cos(p.root.rotation.y));
-      const target = p.root.position.clone().addScaledVector(dir, 2.2);
-      if (!this.collisionAt(target.x, target.z, 0.45)) p.root.position.copy(target);
+      const pos = p.root.position;
+      const [x, z] = sweepMovement(pos.x, pos.z, dir.x * 2.2, dir.z * 2.2, 0.45, this.playerCollision);
+      pos.set(x, p.runtime.grounded ? this.groundAt(x, z) : pos.y, z);
       this.audio.dodge();
     }
     save.position = [p.root.position.x, p.root.position.y, p.root.position.z];
     save.rotation = p.root.rotation.y;
   }
 
-  handleActions(dt: number) {
-    const p = this.player!;
+  private queuedAttack?: { heavy: boolean; expires: number };
+  private pendingStrike?: { at: number; finish: () => void };
+
+  private beginWeaponAttack(player: Player, heavy: boolean) {
     const save = this.playerSave!;
     const weaponId = save.equipped.weapon?.id ?? 'espada_oxidada';
     const weapon = ITEM_BY_ID.get(weaponId);
-    const condition = this.rpg.inventory.currentWeaponCondition();
-    const power = attackPower(save, weapon?.weapon?.damage ?? 9) * weaponPowerMultiplier(condition) * p.runtime.skillDamageMultiplier;
+    const speed = weapon?.weapon?.speed ?? 1;
+    const ranged = !!weapon?.weapon?.projectile;
+    const target = this.currentTarget();
+    if (target) this.rig.faceTowards(target, this.rig.isLocked ? Math.PI : 1.25);
+    const duration = (heavy ? 0.72 : 0.55) / THREE.MathUtils.clamp(speed, 0.65, 1.6);
+    const cooldown = weaponAttackCooldown(speed, heavy, ranged);
+    player.playAction(heavy ? 'heavy' : 'attack', duration);
+    player.runtime.attackCooldown = cooldown;
+    this.viewModel?.strike(heavy, speed, duration);
+    const room = this.dungeon?.room;
+    const interior = this.interiors.current;
+    this.pendingStrike = {
+      at: this.gameTime + duration * (heavy ? 0.55 : 0.47),
+      finish: () => {
+        if (this.player !== player || this.playerSave !== save || this.dungeon?.room !== room ||
+          this.interiors.current !== interior || (save.equipped.weapon?.id ?? 'espada_oxidada') !== weaponId || save.hp <= 0) return;
+        if (ranged && !this.consumeWeaponAmmo(weapon)) return;
+        const condition = this.rpg.inventory.currentWeaponCondition();
+        const power = attackPower(save, weapon?.weapon?.damage ?? 9) * weaponPowerMultiplier(condition)
+          * player.runtime.skillDamageMultiplier * (heavy ? 1.65 : 1);
+        const range = (weapon?.weapon?.reach ?? 2.6) + (heavy ? 0.5 : 0);
+        this.wearEquippedWeapon(weaponId, heavy ? 0.6 : 0.25);
+        if (ranged) this.combat.shootWeapon(power, range, weapon?.element ?? 'physical', heavy);
+        else {
+          const hit = this.combat.melee({ position: () => player.root.position, crit: save.stats.per + save.stats.luk }, power, range, heavy, cooldown);
+          if (!hit) this.strikeWildlife(power, range);
+        }
+      },
+    };
+  }
+
+  handleActions(dt: number) {
+    const p = this.player!;
     this.input.consume('block');
-    this.viewModel?.setBlocking(this.input.isDown('block') && p.runtime.stamina > 0);
-    if (this.input.isDown('block') && p.runtime.stamina > 0) {
-      p.runtime.stamina = Math.max(0, p.runtime.stamina - dt * 7);
+    const blocking = this.input.isDown('block') && p.runtime.stamina > 0;
+    this.viewModel?.setBlocking(blocking);
+    if (blocking) p.runtime.stamina = Math.max(0, p.runtime.stamina - dt * 7);
+    const heavyPressed = this.input.consume('heavy');
+    const lightPressed = this.input.consume('attack');
+    if (heavyPressed || lightPressed) this.queuedAttack = { heavy: heavyPressed, expires: this.gameTime + 0.18 };
+
+    const interrupted = blocking || p.runtime.dodgeTimer > 0 || p.runtime.hitFlash > 0 || this.mobile?.controlsBlocked;
+    if (interrupted) this.pendingStrike = undefined;
+    if (this.pendingStrike && this.pendingStrike.at <= this.gameTime) {
+      const strike = this.pendingStrike;
+      this.pendingStrike = undefined;
+      strike.finish();
     }
-    if (this.input.consume('attack') && p.runtime.attackCooldown <= 0) {
-      // Auto-apuntado: el cuerpo se orienta al objetivo fijado o al más cercano.
-      const target = this.currentTarget();
-      if (target) this.rig.faceTowards(target, this.rig.isLocked ? Math.PI : 1.25);
-      p.runtime.attackTimer = 0.55;
-      const ranged = !!weapon?.weapon?.projectile;
-      const weaponSpeed = weapon?.weapon?.speed ?? 1;
-      p.runtime.attackCooldown = weaponAttackCooldown(weaponSpeed, false, ranged);
-      this.viewModel?.strike(false, weaponSpeed);
-      const range = weapon?.weapon?.reach ?? 2.6;
-      if (ranged) {
-        if (this.consumeWeaponAmmo(weapon)) {
-          this.wearEquippedWeapon(weaponId, 0.25);
-          this.combat.shootWeapon(power, range, weapon?.element ?? 'physical');
-        }
-      } else {
-        this.wearEquippedWeapon(weaponId, 0.25);
-        const hitEnemy = this.combat.melee({ position: () => p.root.position, crit: save.stats.per + save.stats.luk }, power, range, false, p.runtime.attackCooldown);
-        if (!hitEnemy) this.strikeWildlife(power, range);
-      }
+    const queued = this.queuedAttack;
+    if (queued && (this.gameTime > queued.expires || this.mobile?.controlsBlocked)) this.queuedAttack = undefined;
+    else if (queued && !interrupted && p.runtime.attackCooldown <= 0 && !this.pendingStrike) {
+      this.queuedAttack = undefined;
+      this.beginWeaponAttack(p, queued.heavy);
     }
-    if (this.input.consume('heavy') && p.runtime.attackCooldown <= 0) {
-      const target = this.currentTarget();
-      if (target) this.rig.faceTowards(target, this.rig.isLocked ? Math.PI : 1.25);
-      p.runtime.attackTimer = 0.72;
-      const ranged = !!weapon?.weapon?.projectile;
-      const weaponSpeed = weapon?.weapon?.speed ?? 1;
-      p.runtime.attackCooldown = weaponAttackCooldown(weaponSpeed, true, ranged);
-      this.viewModel?.strike(true, weaponSpeed);
-      const range = (weapon?.weapon?.reach ?? 2.6) + 0.5;
-      const heavyPower = power * 1.65;
-      if (ranged) {
-        if (this.consumeWeaponAmmo(weapon)) {
-          this.wearEquippedWeapon(weaponId, 0.6);
-          this.combat.shootWeapon(heavyPower, range, weapon?.element ?? 'physical', true);
-        }
-      } else {
-        this.wearEquippedWeapon(weaponId, 0.6);
-        const hitEnemy = this.combat.melee({ position: () => p.root.position, crit: save.stats.per + save.stats.luk }, heavyPower, range, true, p.runtime.attackCooldown);
-        if (!hitEnemy) this.strikeWildlife(heavyPower, range);
-      }
-    }
-    if (this.input.consume('use')) this.useBestPotion();
+    if (this.input.consume('use') && !this.mobile?.controlsBlocked) this.useBestPotion();
     for (let i = 0; i < 4; i++) {
-      if (this.input.consume(('skill' + (i + 1)) as any)) this.useQuickSkill(i);
+      if (this.input.consume(('skill' + (i + 1)) as any) && !this.mobile?.controlsBlocked) this.useQuickSkill(i);
     }
-    if (this.input.consume('interact')) this.doInteract();
+    if (this.input.consume('interact') && !this.mobile?.controlsBlocked) this.doInteract();
     if (this.input.consume('inventory')) this.openPanel('inventory');
     if (this.input.consume('map')) this.openPanel('map');
     if (this.input.consume('quests')) this.openPanel('quests');
@@ -1154,7 +1184,7 @@ class Game {
     const rankMult = Progression.skillPowerMultiplier(state.rank);
     const cdFactor = Progression.skillCooldownFactor(state.rank);
     this.skillCooldowns.set(def.id, def.cooldown * cdFactor);
-    this.player!.runtime.attackTimer = 0.5;
+    this.player!.playCast(0.5);
     if (def.passive || def.tags?.includes('passive')) { this.notify('Es una habilidad pasiva y no ocupa una ranura activa.', 'info'); return; }
     this.combat.cast(def, { position: () => this.player!.root.position, crit: save.stats.per + save.stats.luk }, attackPower(save, 10) * rankMult * this.player!.runtime.skillDamageMultiplier);
     this.rpg.reportSkill(def.id);
@@ -2502,7 +2532,13 @@ class Game {
       save.hp = maxHp(save); save.mp = maxMp(save);
       this.notify(`¡Nivel ${save.level}! Has mejorado tus capacidades`, 'good');
       this.audio.levelup();
+      this.awakenPrivateGift(save);
     }
+  }
+
+  private awakenPrivateGift(save: PlayerSave) {
+    const gift = awakenSealedGift(save);
+    if (gift) this.notify(`Tu don privado ha despertado: ${gift.name}. Puedes asignarlo en Habilidades.`, 'quest');
   }
 
   private refreshGuildRank() {
@@ -2788,16 +2824,10 @@ class Game {
     const player = this.player;
     if (!player) return false;
     const direction = new THREE.Vector3(Math.sin(player.root.rotation.y), 0, Math.cos(player.root.rotation.y));
-    const steps = Math.ceil(distance / 0.22);
-    let moved = 0;
-    for (let i = 1; i <= steps; i++) {
-      const x = player.root.position.x + direction.x * distance * i / steps;
-      const z = player.root.position.z + direction.z * distance * i / steps;
-      if (this.collisionAt(x, z, 0.42)) break;
-      player.root.position.set(x, this.groundAt(x, z), z);
-      moved++;
-    }
-    if (!moved) return false;
+    const pos = player.root.position;
+    const [x, z] = sweepMovement(pos.x, pos.z, direction.x * distance, direction.z * distance, 0.45, this.playerCollision);
+    if (Math.abs(pos.x - x) + Math.abs(pos.z - z) < 0.0001) return false;
+    pos.set(x, player.runtime.grounded ? this.groundAt(x, z) : pos.y, z);
     player.runtime.velocity.set(0, 0, 0);
     player.runtime.dodgeTimer = 0.42;
     player.runtime.invulnerable = Math.max(player.runtime.invulnerable, 0.32);
@@ -3172,6 +3202,7 @@ class Game {
     }
     await this.save.saveSettings(settings);
     if (!saved) { this.notify('Ranura de guardado no válida', 'bad'); return; }
+    if (silent || slot === 1) this.state.hasResume = true;
     bus.emit('save', { slot: silent ? 0 : slot });
     if (!silent) this.notify(`Partida guardada en ranura ${slot}`, 'good');
   }

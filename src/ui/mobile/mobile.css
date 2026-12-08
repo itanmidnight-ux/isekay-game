@@ -125,7 +125,9 @@
 .mui-root.mui-hud-hidden .mui-reticle,
 .mui-root.mui-hud-hidden .mui-skillbar,
 .mui-root.mui-hud-hidden .mui-joy,
-.mui-root.mui-hud-hidden .mui-pad {
+.mui-root.mui-hud-hidden .mui-pad,
+.mui-root.mui-hud-hidden .mui-touch,
+.mui-root.mui-overlay-open .mui-touch {
   opacity: 0 !important;
   pointer-events: none !important;
   visibility: hidden;
@@ -1067,9 +1069,15 @@
 }
 
 /* Mapa */
-.mui-map-wrap { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
-.mui-map-canvas { width: min(58vw, 300px); height: auto; border-radius: 14px; border: 1px solid var(--mui-line); background: #07050f; }
-.mui-map-list { flex: 1; min-width: 150px; display: flex; flex-direction: column; gap: 6px; }
+.mui-map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, .62fr); gap: 10px; }
+.mui-map-canvas { width: min(100%, 54dvh); height: auto; touch-action: none; justify-self: center; }
+.mui-map-controls, .mui-map-legend { grid-column: 1; }
+.mui-map-list { grid-column: 2; grid-row: 1 / span 3; max-height: 54dvh; overflow: auto; }
+@media (max-width: 600px) {
+  .mui-map-wrap { grid-template-columns: minmax(0, 1fr); }
+  .mui-map-list { grid-column: 1; grid-row: auto; max-height: none; }
+}
+
 
 /* Ayuda */
 .mui-help h3 { margin: 14px 0 6px; font-size: 0.95em; color: var(--mui-gold); }

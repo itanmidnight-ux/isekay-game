@@ -4,11 +4,11 @@
 // ============================================================================
 
 import { el } from './dom';
-import type { Action } from '../../core/Input';
 import type { MobileSkillSlot } from './types';
 
 export interface UnifiedPadOptions {
   onAttack: () => void;
+  onHeavy: () => void;
   onSkill: (index: number) => void;
   onSkillPick: (index: number) => void;
   onInteract: () => void;
@@ -25,9 +25,6 @@ export interface UnifiedPadOptions {
   selectedSlot?: number;
 }
 
-const REPEAT_DELAY = 0.28;
-const INFO_IDS = new Set(['interact', 'block', 'dodge', 'jump']);
-
 export const UNIFIED_PAD_LAYOUT = {
   centerX: 100, centerY: 102, skillRadius: 70, skillSize: 56, actionSize: 56,
   action: {
@@ -35,6 +32,7 @@ export const UNIFIED_PAD_LAYOUT = {
     block: [216, 34] as const,
     dodge: [228, 94] as const,
     jump: [228, 154] as const,
+    heavy: [29, 171] as const,
   },
 };
 
@@ -56,7 +54,7 @@ export class UnifiedPad {
   private interactBtn!: HTMLButtonElement;
   private held = new Map<string, number>();
   private heldReleases = new Map<string, () => void>();
-  private timers = new Map<string, number>();
+  private skillCancels: (() => void)[] = [];
   private longPressTimers = new Map<string, number>();
 
   constructor(opts: UnifiedPadOptions) {
@@ -78,6 +76,7 @@ export class UnifiedPad {
     // Botón de ATAQUE PRINCIPAL (centro, grande)
     this.attackBtn = this.createButton('attack', '⚔', 'Atacar', centerX, centerY, true, () => this.opts.onAttack());
     this.root.appendChild(this.attackBtn);
+    this.root.appendChild(this.createButton('heavy', '✦', 'Fuerte', ...UNIFIED_PAD_LAYOUT.action.heavy, false, this.opts.onHeavy));
 
     // 4 ranuras de HABILIDADES alrededor del ataque (posición 1-4)
     for (let i = 0; i < 4; i++) {
@@ -178,24 +177,40 @@ export class UnifiedPad {
     ]);
 
     let longTimer = 0;
+    let pointerId: number | undefined;
     let longFired = false;
+    const cancel = () => { window.clearTimeout(longTimer); pointerId = undefined; };
+    this.skillCancels.push(cancel);
     btn.addEventListener('pointerdown', (ev) => {
+      if (pointerId !== undefined) return;
       ev.preventDefault(); ev.stopPropagation();
+      pointerId = ev.pointerId;
       longFired = false;
-      window.clearTimeout(longTimer);
-      longTimer = window.setTimeout(() => { longFired = true; this.opts.onSkillPick(index); }, 550);
+      try { btn.setPointerCapture(ev.pointerId); } catch {}
+      longTimer = window.setTimeout(() => {
+        longFired = true;
+        this.opts.onSkillPick(index);
+      }, 550);
     });
-    const endPress = () => {
-      window.clearTimeout(longTimer);
-      if (!longFired) this.opts.onSkill(index);
-    };
-    btn.addEventListener('pointerup', endPress);
-    btn.addEventListener('pointercancel', () => window.clearTimeout(longTimer));
-    btn.addEventListener('pointerleave', () => window.clearTimeout(longTimer));
+    btn.addEventListener('pointerup', (ev) => {
+      if (!acceptsTouchRelease(pointerId, ev.pointerId)) return;
+      ev.stopPropagation();
+      const bounds = btn.getBoundingClientRect();
+      const inside = ev.clientX >= bounds.left && ev.clientX <= bounds.right && ev.clientY >= bounds.top && ev.clientY <= bounds.bottom;
+      cancel();
+      if (!longFired && inside) {
+        if (this.opts.skills?.[index]) this.opts.onSkill(index);
+        else this.opts.onSkillPick(index);
+      }
+    });
+    for (const event of ['pointercancel', 'lostpointercapture']) {
+      btn.addEventListener(event, (ev: PointerEvent) => { if (acceptsTouchRelease(pointerId, ev.pointerId)) cancel(); });
+    }
     btn.addEventListener('contextmenu', (ev) => ev.preventDefault());
     btn.addEventListener('click', (ev: MouseEvent) => {
       if (ev.detail !== 0) return;
-      this.opts.onSkillPick(index);
+      if (this.opts.skills?.[index]) this.opts.onSkill(index);
+      else this.opts.onSkillPick(index);
     });
 
     return btn;
@@ -241,7 +256,7 @@ export class UnifiedPad {
         cdEl.textContent = '';
         manaEl.textContent = '';
         btn.setAttribute('aria-label', 'Habilidad ' + (i + 1) + ' vacía');
-        btn.setAttribute('aria-disabled', 'true');
+        btn.removeAttribute('aria-disabled');
         continue;
       }
       iconEl.textContent = s.icon || '✦';
@@ -302,27 +317,24 @@ export class UnifiedPad {
 
   setVisible(v: boolean) {
     this.root.style.display = v ? '' : 'none';
-    if (!v) {
-      for (const btn of this.buttons.values()) btn.classList.remove('pressed');
-      for (const release of this.heldReleases.values()) release();
-      this.heldReleases.clear();
-      this.held.clear();
-      for (const timer of this.longPressTimers.values()) window.clearTimeout(timer);
-      this.longPressTimers.clear();
-    }
+    if (!v) this.reset();
   }
 
-  updateSprint(active: boolean) {
-    const blockBtn = this.buttons.get('block');
-    if (blockBtn) blockBtn.classList.toggle('pressed', active);
+  reset() {
+    for (const btn of this.buttons.values()) {
+      btn.classList.remove('pressed');
+      btn.setAttribute('aria-pressed', 'false');
+    }
+    for (const release of this.heldReleases.values()) release();
+    this.heldReleases.clear();
+    this.held.clear();
+    for (const timer of this.longPressTimers.values()) window.clearTimeout(timer);
+    this.longPressTimers.clear();
+    for (const cancel of this.skillCancels) cancel();
   }
 
   destroy() {
-    for (const t of this.timers.values()) { window.clearTimeout(t); window.clearInterval(t); }
-    for (const t of this.longPressTimers.values()) window.clearTimeout(t);
-    for (const release of this.heldReleases.values()) release();
-    this.timers.clear(); this.longPressTimers.clear();
-    this.heldReleases.clear(); this.held.clear();
+    this.reset();
     this.root.remove();
   }
 }

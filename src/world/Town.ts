@@ -641,18 +641,45 @@ export class Town {
       if (!isProtected(x, z, 0.55)) continue;
       const y = groundY(x, z);
       if (attempt % 3 === 0) {
-        urban.push(cyl(0.38, 0.44, 0.9, 8, x, y + 0.45, z, st.wood));
-        urban.push(cyl(0.4, 0.4, 0.08, 8, x, y + 0.63, z, st.metal));
+        urban.push(cyl(0.38, 0.42, 0.92, 14, x, y + 0.46, z, st.wood));
+        for (const band of [0.18, 0.72]) urban.push(cyl(0.425, 0.425, 0.055, 14, x, y + band, z, st.metal));
+        urban.push(cyl(0.35, 0.35, 0.04, 12, x, y + 0.923, z, 0x9f7951));
+        colliders.push({ x, z, hw: 0.42, hd: 0.42 });
       } else if (attempt % 3 === 1) {
-        urban.push(box(0.8, 0.72, 0.72, x, y + 0.36, z, rng() * 0.8, st.wood));
-        urban.push(box(0.12, 0.75, 0.76, x, y + 0.38, z, 0, st.metal));
+        const angle = rng() * 0.8;
+        urban.push(box(0.8, 0.72, 0.72, x, y + 0.36, z, angle, st.wood));
+        for (const yRail of [0.13, 0.59]) urban.push(box(0.85, 0.1, 0.76, x, y + yRail, z, angle, 0x9f7951));
+        const half = 0.4 * Math.cos(angle) + 0.38 * Math.sin(angle);
+        colliders.push({ x, z, hw: half, hd: half });
       } else {
-        urban.push(box(2.4, 0.36, 1.25, x, y + 0.78, z, rng() * 0.7, st.wood));
-        urban.push(box(2.0, 0.45, 0.9, x, y + 1.16, z, 0, 0xc59a52));
-        for (const dz of [-0.66, 0.66]) {
-          urban.push({ geo: transform(new THREE.TorusGeometry(0.48, 0.1, 5, 10), x, y + 0.5, z + dz, 0, Math.PI / 2, 0), color: st.metal });
+        // Four iron-rimmed wheels and a ventilated oak bed, merged with urban props.
+        rng(); // Preserve the draw used by the original cart orientation.
+        for (const plank of [-0.48, -0.16, 0.16, 0.48]) {
+          urban.push(box(2.3, 0.11, 0.295, x, y + 0.70, z + plank, 0, st.wood));
         }
-        colliders.push({ x, z, hw: 1.2, hd: 0.8 });
+        for (const side of [-1, 1]) {
+          for (const rail of [0.85, 1.05]) {
+            urban.push(box(2.35, 0.13, 0.058, x, y + rail, z + side * 0.61, 0, st.wood));
+          }
+          for (const offset of [-0.97, 0, 0.97]) urban.push(box(0.075, 0.42, 0.075, x + offset, y + 0.91, z + side * 0.61, 0, 0x886244));
+        }
+        for (const axle of [-0.77, 0.77]) {
+          urban.push({ geo: transform(new THREE.CylinderGeometry(0.07, 0.07, 1.64, 8), x + axle, y + 0.41, z, Math.PI / 2, 0, 0), color: st.metal });
+          for (const side of [-1, 1]) {
+            const wz = z + side * 0.78;
+            urban.push({ geo: transform(new THREE.TorusGeometry(0.385, 0.035, 6, 18), x + axle, y + 0.42, wz, 0, 0, 0), color: st.metal });
+            urban.push({ geo: transform(new THREE.CylinderGeometry(0.09, 0.09, 0.18, 8), x + axle, y + 0.42, wz, Math.PI / 2, 0, 0), color: 0x6d5140 });
+            for (let spoke = 0; spoke < 8; spoke++) {
+              const theta = spoke * Math.PI / 4;
+              urban.push({ geo: transform(new THREE.BoxGeometry(0.042, 0.36, 0.046),
+                x + axle - Math.sin(theta) * 0.18, y + 0.42 + Math.cos(theta) * 0.18, wz, 0, 0, theta), color: 0x9e764f });
+            }
+          }
+        }
+        for (const offset of [-0.72, -0.18, 0.45]) {
+          urban.push({ geo: transform(new THREE.SphereGeometry(1, 10, 7), x + offset, y + 0.96, z, 0, 0.3, 0, 0.34, 0.24, 0.39), color: 0xa99771 });
+        }
+        colliders.push({ x, z, hw: 1.2, hd: 0.91 });
       }
     }
 

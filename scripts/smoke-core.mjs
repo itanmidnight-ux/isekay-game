@@ -1,3 +1,4 @@
+import { sweepMovement } from '../src/core/SweptMovement.ts';
 import assert from 'node:assert/strict';
 import { GameLoop } from '../src/core/GameLoop.ts';
 import { SpatialGrid } from '../src/core/SpatialGrid.ts';
@@ -13,7 +14,7 @@ import { dungeonFloorBlueprint, dungeonFloorTheme } from '../src/game/Dungeon.ts
 import { dungeonEncounterLevel, dungeonFloorLevelRange, scaleDungeonRewards } from '../src/systems/DungeonProgression.ts';
 import { DUNGEONS } from '../src/data/dungeons.ts';
 import { POIS } from '../src/data/regions.ts';
-import { ADVANCED_SKILL_POINTS, BASIC_SKILL_POINTS, createCreatorState, creatorToPlayer } from '../src/game/Creator.ts';
+import { awakenSealedGift, ADVANCED_SKILL_POINTS, BASIC_SKILL_POINTS, createCreatorState, creatorToPlayer } from '../src/game/Creator.ts';
 import { nearestRaidSettlement, raidDue, raidSpawnPoints, VillageRaidManager, VILLAGE_RAID_INTERVAL } from '../src/systems/VillageRaids.ts';
 import { VillageAftermath } from '../src/game/VillageAftermath.ts';
 import { villageReconstructionChoice } from '../src/systems/VillageReconstruction.ts';
@@ -438,6 +439,17 @@ coachedSave.skills.push({ id: 'bola_fuego', rank: 1, xp: 0 });
 const coached = practiceLearnedSkill(coachedSave, 'bola_fuego', new Progression());
 assert.equal(coached?.leveledUp, true);
 assert.equal(coachedSave.skills.find(skill => skill.id === 'bola_fuego')?.rank, 2);
+const sweptWall = (x, z, radius) => Math.abs(x - 1) < radius + 0.04;
+const stop = sweepMovement(0, 0, 2.2, 0, 0.45, sweptWall);
+assert.ok(stop[0] < 0.55 && stop[0] > 0);
+assert.ok(Math.abs(sweepMovement(0, 0, 4, 0, 0.45, () => false)[0] - 4) < 1e-8);
+const slide = sweepMovement(0.49, 0, 1, 1, 0.45, sweptWall, true);
+assert.ok(slide[0] < 0.55 && slide[1] > 0.95);
+const reincarnated = creatorToPlayer({ ...createCreatorState(), sealedGift: true });
+assert.equal(awakenSealedGift(reincarnated), undefined);
+reincarnated.level = 12;
+assert.equal(awakenSealedGift(reincarnated)?.id, 'ataque_fuego_intenso');
+assert.equal(awakenSealedGift(reincarnated), undefined);
 assert.equal(BASIC_SKILL_POINTS, 2);
 assert.equal(ADVANCED_SKILL_POINTS, 0);
 const createdCharacter = creatorToPlayer(createCreatorState());
@@ -690,7 +702,7 @@ for (const dungeon of Object.values(DUNGEONS)) for (let floor = 0; floor < dunge
   }
   assert.equal(connected.size, layout.areas.length, `${dungeon.id} floor ${floor} must have no isolated rooms`);
 }
-assert.equal(dungeonFloorCount, 54, 'validate every authored dungeon floor');
+assert.equal(dungeonFloorCount, 60, 'validate every authored dungeon floor');
 const wolfCave = DUNGEONS.cueva_lobos;
 assert.deepEqual([0, 1, 2, 3].map(index => dungeonEncounterLevel(wolfCave, 0, index)), [5, 6, 7, 5]);
 assert.deepEqual(dungeonFloorLevelRange(wolfCave, 2, 6), [9, 11]);

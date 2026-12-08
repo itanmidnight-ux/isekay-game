@@ -243,6 +243,7 @@ export class CameraRig {
 
     const safe = this.resolveCollision(focus, desired);
     cam.position.lerp(safe, 1 - Math.exp(-14 * dt));
+    cam.position.copy(this.resolveCollision(focus, cam.position));
 
     // La cámara nunca baja del suelo.
     const ground = (this.opts.groundHeight?.(cam.position.x, cam.position.z) ?? this.opts.world.height(cam.position.x, cam.position.z)) + 0.55;
@@ -263,16 +264,17 @@ export class CameraRig {
    */
   private resolveCollision(focus: THREE.Vector3, desired: THREE.Vector3): THREE.Vector3 {
     const world = this.opts.world;
-    const steps = 7;
+    const steps = Math.max(1, Math.ceil(focus.distanceTo(desired) / 0.28));
+    const point = new THREE.Vector3();
     let safeT = 1;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
-      const p = focus.clone().lerp(desired, t);
+      const p = point.lerpVectors(focus, desired, t);
       const ground = (this.opts.groundHeight?.(p.x, p.z) ?? world.height(p.x, p.z)) + 0.7;
       const hitWall = this.opts.collides?.(p.x, p.z, 0.4) ?? world.collide(p.x, p.z, 0.4);
       const blocked = p.y < ground || hitWall;
       if (blocked) {
-        safeT = Math.max(0.22, (i - 1) / steps);
+        safeT = (i - 1) / steps;
         break;
       }
     }

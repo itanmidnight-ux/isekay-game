@@ -60,7 +60,15 @@ export interface MobileItemView {
   price?: number;
 }
 
+export interface MobileMapTerrain {
+  image: HTMLCanvasElement;
+  minX: number; minZ: number;
+  maxX: number; maxZ: number;
+  roads: readonly { a: { x: number; y: number }; b: { x: number; y: number } }[];
+}
+
 export interface MobileMapView {
+  terrain?: MobileMapTerrain;
   region?: string;
   regions?: Array<{ name: string; level?: [number, number]; discovered?: boolean; center?: [number, number]; radius?: number }>;
   discovered?: string[];

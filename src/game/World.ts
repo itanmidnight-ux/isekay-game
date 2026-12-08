@@ -1,3 +1,4 @@
+import type { MobileMapTerrain } from '../ui/mobile/types';
 import * as THREE from 'three';
 import { REGIONS, POIS, regionAt, regionById, poiById } from '../data/regions';
 import { Town, type TownBuilding, type TownInstance } from '../world/Town';
@@ -63,6 +64,7 @@ for (const poi of POIS) {
 }
 
 export class World {
+  private readonly propGrids = new Map<string, SpatialGrid<{ x: number; z: number; hw: number; hd: number }>>();
   readonly group = new THREE.Group();
   readonly sectors = new Map<string, WorldSector>();
   readonly towns = new Map<string, TownPlacement>();
@@ -354,6 +356,11 @@ export class World {
         });
       }
     }
+    for (const [origin, destination] of [['porto_oro', 'fortaleza_ambar'], ['guarida_dragon', 'mina_bruma']]) {
+      const a = POIS.find(poi => poi.id === origin)?.pos ?? regionById('montanas_dragon').center;
+      const b = POIS.find(poi => poi.id === destination)!.pos;
+      this.roadSegments.push({ a: new THREE.Vector2(...a), b: new THREE.Vector2(...b) });
+    }
     // Add secondary roads between nearby towns
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {
@@ -383,6 +390,7 @@ export class World {
 
   private disposeSector(sector: WorldSector) {
     this.group.remove(sector.group);
+    this.propGrids.delete(sector.id);
     sector.group.traverse((object: any) => {
       object.geometry?.dispose();
       const materials = Array.isArray(object.material) ? object.material : object.material ? [object.material] : [];
@@ -636,12 +644,13 @@ export class World {
       if (py < WATER_LEVEL && this.getWaterBodyAt(px, pz)) continue;
 
       let pieces: Part[] = [];
+      const detailRng = mulberry32(hash(`prop:${px}:${pz}`));
       const r = rng();
       
       // Tree clusters for forests
       if (region.biome === 'forest' || region.biome === 'temperate') {
         if (r < 0.7) {
-          const cluster = treeCluster(5 + rng() * 3, region.biome, rng, detailedTrees);
+          const cluster = treeCluster(5 + rng() * 3, region.biome, detailRng, detailedTrees);
           for (const p of cluster) { p.geo.translate(px, py, pz); props.push(p); }
           continue;
         }
@@ -649,25 +658,34 @@ export class World {
 
       if (region.biome === 'forest' || region.biome === 'temperate' || region.biome === 'swamp') {
         pieces = r < 0.42
-          ? pineTree(6 + rng() * 7, region.biome === 'swamp' ? 0x36503a : 0x2f643e, 0x5a4030, detailedTrees, rng)
-          : broadTree(5 + rng() * 6, region.biome === 'swamp' ? 0x3b5138 : 0x527943, 0x6a4a34, detailedTrees, rng);
+          ? pineTree(6 + rng() * 7, region.biome === 'swamp' ? 0x36503a : 0x2f643e, 0x5a4030, detailedTrees, detailRng)
+          : broadTree(5 + rng() * 6, region.biome === 'swamp' ? 0x3b5138 : 0x527943, 0x6a4a34, detailedTrees, detailRng);
         if (region.biome === 'swamp' && rng() < 0.25) pieces = deadTree(4 + rng() * 5, 0x403b37);
       } else if (region.biome === 'mountain' || region.biome === 'snow') {
         pieces = rng() < 0.55
-          ? pineTree(5 + rng() * 6, region.biome === 'snow' ? 0x6b8790 : 0x365047, 0x5a4030, detailedTrees, rng)
-          : rock(0.8 + rng() * 2.4, region.biome === 'snow' ? 0xbccbd2 : 0x686b70, rng);
+          ? pineTree(5 + rng() * 6, region.biome === 'snow' ? 0x6b8790 : 0x365047, 0x5a4030, detailedTrees, detailRng)
+          : rock(0.8 + rng() * 2.4, region.biome === 'snow' ? 0xbccbd2 : 0x686b70, detailRng);
       } else if (region.biome === 'desert') {
-        pieces = rng() < 0.3 ? cactus(2 + rng() * 2.5, 0x6a8a4a) : rock(0.7 + rng() * 2.2, 0xc0a878, rng);
+        pieces = rng() < 0.3 ? cactus(2 + rng() * 2.5, 0x6a8a4a) : rock(0.7 + rng() * 2.2, 0xc0a878, detailRng);
       } else if (region.biome === 'volcanic') {
-        pieces = rng() < 0.65 ? rock(1 + rng() * 3, 0x3b2b31, rng) : deadTree(4 + rng() * 5, 0x33272d);
+        pieces = rng() < 0.65 ? rock(1 + rng() * 3, 0x3b2b31, detailRng) : deadTree(4 + rng() * 5, 0x33272d);
       } else if (region.biome === 'sky') {
-        pieces = rock(1 + rng() * 3, 0x8fa8bd, rng);
+        pieces = rock(1 + rng() * 3, 0x8fa8bd, detailRng);
       } else {
         pieces = rng() < 0.4 ? broadTree(4 + rng() * 5, 0x6c7a42) : grassTuft(0x6e9c4b, rng);
       }
       for (const p of pieces) { p.geo.translate(px, py, pz); props.push(p); }
     }
     if (props.length) {
+      const grid = new SpatialGrid<{ x: number; z: number; hw: number; hd: number }>(16);
+      for (const part of props) {
+        if (!part.geo.userData.solidFootprint) continue;
+        part.geo.computeBoundingBox();
+        const { min, max } = part.geo.boundingBox!;
+        grid.insert({ x: (min.x + max.x) / 2, z: (min.z + max.z) / 2,
+          hw: (max.x - min.x) / 2, hd: (max.z - min.z) / 2 });
+      }
+      this.propGrids.set(id, grid);
       const mesh = mergedMesh(props);
       mesh.castShadow = false;
       mesh.receiveShadow = true;
@@ -703,6 +721,16 @@ export class World {
         return Math.abs(dx) < g.hw + radius && Math.abs(dz) < g.hd + radius;
       });
       if (blockedByGate) return true;
+    }
+    const minX = Math.floor((x - radius - 8) / this.sectorSize), maxX = Math.floor((x + radius + 8) / this.sectorSize);
+    const minZ = Math.floor((z - radius - 8) / this.sectorSize), maxZ = Math.floor((z + radius + 8) / this.sectorSize);
+    for (let sx = minX; sx <= maxX; sx++) for (let sz = minZ; sz <= maxZ; sz++) {
+      const grid = this.propGrids.get(`${sx}_${sz}`);
+      if (grid?.forEachNear(x, z, radius, prop => {
+        const dx = Math.max(0, Math.abs(x - prop.x) - prop.hw);
+        const dz = Math.max(0, Math.abs(z - prop.z) - prop.hd);
+        return dx * dx + dz * dz <= radius * radius;
+      })) return true;
     }
     return this.colliderGrid.forEachNear(x, z, radius, c => {
       const dx = x - c.x;
@@ -783,6 +811,42 @@ export class World {
       if (building) return { building, townId };
     }
     return undefined;
+  }
+
+  private mapTerrain?: MobileMapTerrain;
+
+  cartography(): MobileMapTerrain {
+    if (this.mapTerrain) return this.mapTerrain;
+    const minX = Math.min(...REGIONS.map(region => region.center[0] - region.radius), ...POIS.map(poi => poi.pos[0]));
+    const maxX = Math.max(...REGIONS.map(region => region.center[0] + region.radius), ...POIS.map(poi => poi.pos[0]));
+    const minZ = Math.min(...REGIONS.map(region => region.center[1] - region.radius), ...POIS.map(poi => poi.pos[1]));
+    const maxZ = Math.max(...REGIONS.map(region => region.center[1] + region.radius), ...POIS.map(poi => poi.pos[1]));
+    const image = document.createElement('canvas');
+    image.width = image.height = 256;
+    const ctx = image.getContext('2d')!;
+    const terrain = ctx.createImageData(image.width, image.height);
+    const stepX = (maxX - minX) / image.width, stepZ = (maxZ - minZ) / image.height;
+    const height = new Float32Array(image.width * image.height);
+    const color = new THREE.Color();
+    const ink = new THREE.Color(0x283d3c);
+    for (let j = 0; j < image.height; j++) for (let i = 0; i < image.width; i++) {
+      height[j * image.width + i] = this.height(minX + (i + 0.5) * stepX, minZ + (j + 0.5) * stepZ);
+    }
+    for (let j = 0; j < image.height; j++) for (let i = 0; i < image.width; i++) {
+      const k = j * image.width + i;
+      const x = minX + (i + 0.5) * stepX, z = minZ + (j + 0.5) * stepZ;
+      const altitude = height[k];
+      const slope = altitude - height[k - (i > 0 ? 1 : 0)] + altitude - height[k - (j > 0 ? image.width : 0)];
+      const water = altitude < WATER_LEVEL && this.getWaterBodyAt(x, z);
+      if (water) color.setHex(0x376f85);
+      else color.setHex(regionAt(x, z).color).lerp(ink, 0.32)
+        .multiplyScalar(clamp(0.83 + altitude * 0.007 + slope * 0.032, 0.52, 1.4));
+      color.convertLinearToSRGB();
+      terrain.data.set([color.r * 255, color.g * 255, color.b * 255, 255], k * 4);
+    }
+    ctx.putImageData(terrain, 0, 0);
+    this.mapTerrain = { image, minX, maxX, minZ, maxZ, roads: this.roadSegments };
+    return this.mapTerrain;
   }
 
   getWaterBodyAt(x: number, z: number): WaterBody | undefined {
