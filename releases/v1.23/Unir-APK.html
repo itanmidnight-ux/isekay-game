@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconstruir ISEKAI 1.23</title>
+<style>
+body{max-width:42rem;margin:3rem auto;padding:0 1rem;background:#18212e;color:#eef5ff;font:17px/1.5 system-ui}
+button,input{font:inherit;margin:.5rem 0}
+button{border:0;border-radius:.5rem;padding:.65rem 1rem;background:#b8dfed;color:#152638}
+button:disabled{opacity:.6}
+</style>
+<h1>Reconstruir ISEKAI 1.23</h1>
+<p>Selecciona todos los ZIP de una misma edición. La página verifica cada volumen y guarda el APK sin subir archivos a internet.</p>
+<label for="parts">ZIP de la edición elegida</label><br>
+<input id="parts" type="file" multiple accept=".zip"><br>
+<button id="assemble" type="button">Verificar y guardar APK</button>
+<p id="status" role="status"></p>
+<script>
+const editions = {"Completo": [{"zip": "ISEKAI-1.23-Completo-01.zip", "name": "ISEKAI-1.23-Completo.apk.part01", "size": 90000000, "hash": "ad8deb941180394c6376ce40250bbbed245e51f2d77b6e28d67a861d1f091295"}, {"zip": "ISEKAI-1.23-Completo-02.zip", "name": "ISEKAI-1.23-Completo.apk.part02", "size": 90000000, "hash": "8ec465fdeffdd1a22d4ad88113fe2fafb9b5b9389bdf81e57289bc1e8bff8dcf"}, {"zip": "ISEKAI-1.23-Completo-03.zip", "name": "ISEKAI-1.23-Completo.apk.part03", "size": 90000000, "hash": "f3ef026434486e14f07d09557c2c656fba3177e8029e9dc4ed8c854f0c240715"}, {"zip": "ISEKAI-1.23-Completo-04.zip", "name": "ISEKAI-1.23-Completo.apk.part04", "size": 90000000, "hash": "9d9cbc003f1000bc18c3a1b78934847b2b4c8538c1641db19462df1b4d09dc5f"}, {"zip": "ISEKAI-1.23-Completo-05.zip", "name": "ISEKAI-1.23-Completo.apk.part05", "size": 90000000, "hash": "2af625a97f8381c933b7b266d9892d214be18ed737406301620b392bc1c62dc8"}, {"zip": "ISEKAI-1.23-Completo-06.zip", "name": "ISEKAI-1.23-Completo.apk.part06", "size": 90000000, "hash": "117ccf8a8852851a5027da0aa730f43068fbaa2226a517f2f9cbdcc029c9c9ab"}, {"zip": "ISEKAI-1.23-Completo-07.zip", "name": "ISEKAI-1.23-Completo.apk.part07", "size": 90000000, "hash": "2d9c763a1facea6cd68f7ea29afc77b581b4e2c0ac0d59562fd4f455aeec3037"}, {"zip": "ISEKAI-1.23-Completo-08.zip", "name": "ISEKAI-1.23-Completo.apk.part08", "size": 90000000, "hash": "9ab09477985fb52dfb10fa9341001f17fb129a53fc224fa122c5518d3137fe0f"}, {"zip": "ISEKAI-1.23-Completo-09.zip", "name": "ISEKAI-1.23-Completo.apk.part09", "size": 70238820, "hash": "9cec5bc59d090a012f3537dbf700c870a280834be018ed60f093e92f55bae086"}], "Compacto": [{"zip": "ISEKAI-1.23-Compacto-01.zip", "name": "ISEKAI-1.23-Compacto.apk.part01", "size": 90000000, "hash": "cc9ea037721bb76c53b7f3d6f84b2773f93a8dccf21aeebb79aa5aecaf52b4f4"}, {"zip": "ISEKAI-1.23-Compacto-02.zip", "name": "ISEKAI-1.23-Compacto.apk.part02", "size": 90000000, "hash": "ac0cab0fd7cbf672e69fe40d6c25bd6cf47862a5671e991345ff732a534e8743"}, {"zip": "ISEKAI-1.23-Compacto-03.zip", "name": "ISEKAI-1.23-Compacto.apk.part03", "size": 90000000, "hash": "9d19aad5d74044c22a44ffdd560d4b5839d85affd106c240e71c1ebfcdfa7d1c"}, {"zip": "ISEKAI-1.23-Compacto-04.zip", "name": "ISEKAI-1.23-Compacto.apk.part04", "size": 42002148, "hash": "7596ed0b74b4cac921a41eb63171d234144238c1c8d15b48e378ae29a3a048bc"}]};
+const picker = document.getElementById('parts');
+const button = document.getElementById('assemble');
+const status = document.getElementById('status');
+button.onclick = async () => {
+  button.disabled = true;
+  try {
+    const selected = new Map([...picker.files].map(file => [file.name, file]));
+    const edition = Object.keys(editions).find(name =>
+      editions[name].length === picker.files.length && editions[name].every(part => selected.has(part.zip)));
+    if (!edition) throw Error('Selecciona todos los ZIP de Completo o todos los ZIP de Compacto.');
+    if (!globalThis.crypto?.subtle) throw Error('Abre esta página descargada en Chrome para verificar los ZIP.');
+    const payloads = [];
+    for (const part of editions[edition]) {
+      status.textContent = 'Verificando ' + part.zip + '…';
+      const file = selected.get(part.zip);
+      const view = new DataView(await file.slice(0, 30).arrayBuffer());
+      if (view.byteLength !== 30 || view.getUint32(0, true) !== 0x04034b50 || view.getUint16(6, true) !== 0 ||
+          view.getUint16(8, true) !== 0 || view.getUint32(18, true) !== part.size) throw Error('ZIP inválido: ' + part.zip);
+      const nameLength = view.getUint16(26, true);
+      const start = 30 + nameLength + view.getUint16(28, true);
+      if (await file.slice(30, 30 + nameLength).text() !== part.name) throw Error('Volumen incorrecto: ' + part.zip);
+      const payload = file.slice(start, start + part.size);
+      const bytes = await crypto.subtle.digest('SHA-256', await payload.arrayBuffer());
+      const actual = Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2,'0')).join('');
+      if (actual !== part.hash) throw Error('Volumen dañado o incompleto: ' + part.zip);
+      payloads.push(payload);
+    }
+    const url = URL.createObjectURL(new Blob(payloads, { type:'application/vnd.android.package-archive' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ISEKAI-1.23-' + edition + '.apk';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    status.textContent = 'APK verificado. Revisa la carpeta Descargas.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+</script>
+</html>
