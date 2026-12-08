@@ -488,6 +488,7 @@ export class World {
     this.group.remove(sector.group);
     this.propGrids.delete(sector.id);
     sector.group.traverse((object: any) => {
+      if (object instanceof THREE.InstancedMesh) object.dispose();
       object.geometry?.dispose();
       const materials = Array.isArray(object.material) ? object.material : object.material ? [object.material] : [];
       for (const material of materials) material.dispose();
@@ -822,16 +823,30 @@ export class World {
       group.add(mesh);
     }
 
-    // Flowers
-    const flowers: Part[] = [];
+    const blooms: { x: number; y: number; z: number; tint: number }[] = [];
     for (let i = 0; i < 12; i++) {
-      const px = x0 + rng() * size, pz = z0 + rng() * size;
-      const py = this.height(px, pz);
-      if (py < WATER_LEVEL && this.getWaterBodyAt(px, pz)) continue;
-      const f = flower([0xffd4e8, 0xffef8a, 0x9fe8ff][Math.floor(rng() * 3)]);
-      for (const p of f) { p.geo.translate(px, py, pz); flowers.push(p); }
+      const x = x0 + rng() * size, z = z0 + rng() * size;
+      const y = this.height(x, z);
+      if (y < WATER_LEVEL && this.getWaterBodyAt(x, z)) continue;
+      blooms.push({ x, y, z, tint: [0xffd4e8, 0xffef8a, 0x9fe8ff][Math.floor(rng() * 3)] });
     }
-    if (flowers.length) group.add(mergedMesh(flowers));
+    if (blooms.length) {
+      const parts = flower(0xffffff);
+      const template = mergedMesh(parts);
+      for (const part of parts) part.geo.dispose();
+      const batch = new THREE.InstancedMesh(template.geometry, template.material, blooms.length);
+      const transform = new THREE.Matrix4();
+      const tint = new THREE.Color();
+      blooms.forEach(({ x, y, z, tint: color }, index) => {
+        transform.makeRotationY(index * 2.399963);
+        transform.setPosition(x, y, z);
+        batch.setMatrixAt(index, transform);
+        batch.setColorAt(index, tint.setHex(color));
+      });
+      batch.name = 'sector-wildflowers';
+      batch.receiveShadow = true;
+      group.add(batch);
+    }
 
     this.group.add(group);
     this.sectors.set(id, { id, x: x0, z: z0, size, group, biome: region.biome, regionId: region.id });

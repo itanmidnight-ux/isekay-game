@@ -285,10 +285,22 @@ export function grassTuft(tint: number, rng: () => number = mulberry32(hash(`gra
   return p;
 }
 export function flower(tint: number, stem = 0x4a7a3a): Part[] {
-  return [
-    { geo: transform(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 3), 0, 0.2, 0), color: stem },
-    { geo: transform(new THREE.IcosahedronGeometry(0.09, 0), 0, 0.42, 0), color: tint },
+  const parts: Part[] = [
+    { geo: transform(new THREE.CylinderGeometry(0.011, 0.019, 0.36, 5), 0, 0.18, 0), color: stem },
+    { geo: transform(new THREE.IcosahedronGeometry(0.037, 0).scale(1, 0.55, 1), 0, 0.379, 0), color: 0xd9aa4e },
   ];
+  for (let petal = 0; petal < 5; petal++) {
+    const angle = petal * Math.PI * 0.4;
+    const shape = new THREE.IcosahedronGeometry(1, 0).scale(0.056, 0.011, 0.034);
+    parts.push({ geo: transform(shape, Math.cos(angle) * 0.058, 0.365, Math.sin(angle) * 0.058,
+      0, -angle, 0.24), color: tint });
+  }
+  for (const side of [-1, 1]) {
+    const leaf = new THREE.IcosahedronGeometry(1, 0).scale(0.077, 0.009, 0.026);
+    parts.push({ geo: transform(leaf, side * 0.055, side === 1 ? 0.22 : 0.14, 0,
+      0, 0.37, side * 0.37), color: stem });
+  }
+  return parts;
 }
 export function mushroom(tint: number): Part[] {
   return [
