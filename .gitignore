@@ -17,3 +17,5 @@ coverage/
 __pycache__/
 *.py[cod]
 .DS_Store
+
+/public/world-detail/

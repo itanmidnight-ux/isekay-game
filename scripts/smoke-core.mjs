@@ -27,7 +27,7 @@ import { acceptsTouchRelease, responsivePadScale, UNIFIED_PAD_LAYOUT } from '../
 import { enemyAttackImpact, enemyAttackStyle, enemyAttackWindup, enemyBossPhase, enemyImpactRange, enemyTelegraphRadius } from '../src/systems/EnemyAttacks.ts';
 import { doorPromptState } from '../src/game/DoorSystem.ts';
 import { dateAvailableToday, romanceStage, RomanceSystem } from '../src/systems/Romance.ts';
-import { locomotionProfile } from '../src/systems/Locomotion.ts';
+import { locomotionProfile, terrainSpeedMultiplier } from '../src/systems/Locomotion.ts';
 import { npcRoutineWorldPoints } from '../src/game/NpcLocation.ts';
 import { npcScheduleAt } from '../src/game/NpcAI.ts';
 import { enemyAppearance } from '../src/game/EnemyAppearance.ts';
@@ -398,6 +398,9 @@ caravans.update(12, caravanGround, witness);
 assert.notEqual(firstWagon.wheels[0].wheel.rotation.z, wheelAngle);
 assert.ok(firstWagon.team.some(horse => horse.legs.some(({ hip }) => Math.abs(hip.rotation.x) > 0.05)));
 assert.ok(Array.from(firstWagon.lines.array).every(Number.isFinite), 'harness follows each horse and the wagon');
+assert.equal(terrainSpeedMultiplier('grass', 0, false), 1);
+assert.ok(terrainSpeedMultiplier('mud', 0.2, true) < terrainSpeedMultiplier('mud', 0.2, false));
+assert.ok(terrainSpeedMultiplier('water', 0, false) < terrainSpeedMultiplier('snow', 0, false));
 const aldoriaTowns = POIS.filter(poi => poi.region === 'aldoria' && poi.kind === 'town');
 assert.equal(aldoriaTowns.length, 24);
 assert.equal(aldoriaTowns.filter(poi => Town.specById(poi.id === 'aldoria_capital' ? 'aldoria' : poi.id)?.walled).length, 4);

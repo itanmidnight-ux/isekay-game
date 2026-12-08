@@ -1,3 +1,4 @@
+import { useWorldDetail } from '../render/WorldDetail';
 import { caravanPath } from './Caravans';
 import { CARAVAN_ROUTES } from '../data/caravanRoutes';
 import { ALDORIA_SETTLEMENTS } from '../data/aldoriaSettlements';
@@ -412,6 +413,7 @@ export class World {
       vertexColors: true, normalMap: getDetailTexture('terrain'), roughness: 0.98,
       normalScale: new THREE.Vector2(0.19, 0.19), side: THREE.DoubleSide,
     });
+    useWorldDetail(material, 'road', this.settings.quality);
     const lanes = [-2.65, -2.03, -1.16, -0.86, 0, 0.86, 1.16, 2.03, 2.65];
     const shades = [0x8c8068, 0xa7987b, 0x76684f, 0x817256, 0xb4a487, 0x817256, 0x76684f, 0xa7987b, 0x8c8068];
     const tint = shades.map(shade => new THREE.Color(shade));
@@ -729,7 +731,9 @@ export class World {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.computeVertexNormals();
-    const terrain = new THREE.Mesh(geo, this.terrainMat.clone());
+    const terrainMaterial = this.terrainMat.clone();
+    useWorldDetail(terrainMaterial, region.id, this.settings.quality);
+    const terrain = new THREE.Mesh(geo, terrainMaterial);
     terrain.receiveShadow = true;
     group.add(terrain);
 

@@ -1,3 +1,4 @@
+import { useWorldDetail } from '../render/WorldDetail';
 import { applyMasonryUV, getDetailTexture, masonryMaterial, oakPlanks, surfaceDetail } from '../render/Materials';
 import * as THREE from 'three';
 import { npcEyeOpenness } from './NpcAppearance';
@@ -151,6 +152,10 @@ export class InteriorManager {
     const linen = new THREE.MeshStandardMaterial({ color: 0xc8b797, normalMap: getDetailTexture('fabric'), roughness: 0.96 });
     const cloth = linen.clone();
     cloth.color.setHex(rustic ? 0x706149 : 0x7e4b42);
+    useWorldDetail(plaster, 'plaster');
+    useWorldDetail(brick, 'masonry');
+    useWorldDetail(linen, 'linen');
+    useWorldDetail(cloth, 'linen');
     const iron = new THREE.MeshStandardMaterial({ color: 0x494340, metalness: 0.48, roughness: 0.64 });
     const glass = new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.7, roughness: 0.31 });
     const box = (width: number, height: number, depth: number, x: number, y: number, z: number, material: THREE.Material, parent: THREE.Object3D = this.group) => {

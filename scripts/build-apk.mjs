@@ -63,7 +63,28 @@ async function validateAndroidPayload(packageDir) {
   }
 }
 
-async function validateApkEntries(apkPath) {
+async function copyWorldDetail() {
+  const detail = join(root, 'dist', 'world-detail');
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(join(detail, 'manifest.json'), 'utf8'));
+  } catch (error) {
+    throw new Error('Genera los recursos offline con npm run build:world-detail antes de compilar Vite.', { cause: error });
+  }
+  const required = [
+    ...manifest.materials.flatMap(id => [`${id}-albedo.png`, `${id}-normal.png`]),
+    ...manifest.ambiences.map(id => id + '.ogg'),
+  ];
+  if (new Set(required).size !== 44) throw new Error('El catálogo offline debe tener 38 mapas y 6 paisajes sonoros.');
+  for (const file of required) {
+    const data = await stat(join(detail, file));
+    if (!data.isFile() || data.size <= 0) throw new Error('Recurso offline incompleto: ' + file);
+  }
+  await cp(detail, join(staging, 'assets', 'world-detail'), { recursive: true });
+  return required.map(file => 'assets/world-detail/' + file);
+}
+
+async function validateApkEntries(apkPath, detailFiles) {
   const apk = await readFile(apkPath);
   let endRecord = -1;
   for (let offset = apk.length - 22; offset >= Math.max(0, apk.length - 0xffff - 22); offset--) {
@@ -91,7 +112,7 @@ async function validateApkEntries(apkPath) {
     }
     cursor += 46 + nameLength + extraLength + commentLength;
   }
-  for (const required of ['AndroidManifest.xml', 'classes.dex', 'resources.arsc', 'assets/index.html']) {
+  for (const required of ['AndroidManifest.xml', 'classes.dex', 'resources.arsc', 'assets/index.html', ...detailFiles]) {
     if (!entries.has(required)) throw new Error(`El APK final no contiene ${required}.`);
   }
 }
@@ -146,6 +167,7 @@ try {
   await copyFile(join(root, 'dist', 'manifest.webmanifest'), join(staging, 'assets', 'manifest.webmanifest'));
   await copyAuthoredExports(join(root, 'assets'));
   await copyFile(join(root, 'assets', 'Creatures', 'asset-manifest.json'), join(staging, 'assets', 'Creatures', 'asset-manifest.json'));
+  const detailFiles = await copyWorldDetail();
   await validateAndroidPayload(staging);
 
   run('zip', ['-q', '-X', '-9', '-r', unsigned, '.', '-x', 'resources.arsc'], { cwd: staging });
@@ -182,7 +204,10 @@ try {
       throw new Error('La firma no coincide con el APK publicado. Android rechazaría la actualización.');
     }
   }
-  await validateApkEntries(signed);
+  await validateApkEntries(signed, detailFiles);
+  const size = (await stat(signed)).size;
+  if (size <= 100_000_000) throw new Error(`La edición offline requiere más de 100 MB. APK: ${size} bytes.`);
+  console.log(`Tamaño verificado: ${(size / 1_000_000).toFixed(2)} MB.`);
 
   const pending = `${output}.tmp`;
   await copyFile(signed, pending);

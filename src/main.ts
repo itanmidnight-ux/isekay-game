@@ -50,7 +50,7 @@ import { HomeStorageSystem, homePurchasePrice } from './systems/HomeStorage';
 import { villageReconstructionChoice } from './systems/VillageReconstruction';
 import { canResolveEnding, endingNpcReaction, endingOptions, type EndingId } from './systems/Endings';
 import { RomanceSystem, romanceStage } from './systems/Romance';
-import { locomotionProfile } from './systems/Locomotion';
+import { locomotionProfile, terrainSpeedMultiplier, type TravelSurface } from './systems/Locomotion';
 import { GuildContracts, type GuildContract } from './systems/GuildContracts';
 import { dungeonById, type DungeonDef } from './data/dungeons';
 import { makeTextTexture } from './render/Materials';
@@ -144,6 +144,8 @@ class Game {
   private healerCooldown = 0;
   private beacon?: THREE.Sprite;
   private footstepTimer = 0;
+  private footing: TravelSurface = 'grass';
+  private groundMoisture = 0;
   private lastRestockHour = -1;
   private gatesClosed = false;
   /** NPC con el que se está negociando (para el panel de tienda). */
@@ -1012,9 +1014,12 @@ class Game {
       const blocking = !this.mobile?.controlsBlocked && this.input.isDown('block') && p.runtime.stamina > 0;
       const locomotion = locomotionProfile(this.input.isDown('sprint'), blocking, p.runtime.stamina);
       const sprint = locomotion.sprinting;
-      const speed = locomotion.speed * THREE.MathUtils.clamp(len, 0, 1) *
-        (p.runtime.slowTimer > 0 ? p.runtime.slowFactor : 1);
       const position = p.root.position;
+      const grade = p.runtime.grounded && !this.dungeon && !this.interiors.current
+        ? this.groundAt(position.x + dir.x, position.z + dir.z) - this.groundAt(position.x, position.z) : 0;
+      const speed = locomotion.speed * THREE.MathUtils.clamp(len, 0, 1) *
+        terrainSpeedMultiplier(this.footing, grade, sprint) *
+        (p.runtime.slowTimer > 0 ? p.runtime.slowFactor : 1);
       const [x, z] = sweepMovement(position.x, position.z, dir.x * speed * dt, dir.z * speed * dt, 0.45, this.playerCollision, true);
       const dx = x - position.x, dz = z - position.z;
       const moved = Math.abs(dx) + Math.abs(dz) > 0.0001;
@@ -1302,6 +1307,9 @@ class Game {
       this.rpg.economy.processGlobalRestock(1);
     }
     const region = regionAt(player.root.position.x, player.root.position.z);
+    const weather = this.currentWeatherKey();
+    const rain = weather === 'rain' || weather === 'storm' || weather === 'magic_storm';
+    this.groundMoisture = THREE.MathUtils.clamp(this.groundMoisture + dt * (rain ? 0.09 : -0.02), 0, 1);
     this.atmosphere.update({
       dt, hour: save.hour, elapsed: this.gameTime, region,
       player: player.root.position,
@@ -1333,8 +1341,10 @@ class Game {
   updateAmbience() {
     if (!this.player) return;
     if (this.dungeon) {
+      this.audio.setSoundscape('cavern');
       this.audio.setIndoor(true);
-      this.audio.setSurface('stone');
+      this.footing = 'stone';
+      this.audio.setSurface(this.footing);
       this.audio.setRain(false);
       this.audio.setAmbience('town', false);
       this.audio.setAmbience('birds', false);
@@ -1346,18 +1356,26 @@ class Game {
     const inTown = !!this.world.townAt(this.player.root.position.x, this.player.root.position.z, 10);
     const indoors = !!this.interiors?.current;
     this.audio.setIndoor(indoors);
+    this.audio.setSoundscape(indoors || inTown ? undefined
+      : r.biome === 'forest' ? 'forest'
+        : r.biome === 'mountain' || r.biome === 'snow' ? 'mountain'
+          : r.biome === 'desert' ? 'desert'
+            : r.biome === 'swamp' ? 'wetland'
+              : 'meadow');
     const weather = this.currentWeatherKey();
     this.audio.setRain(weather === 'rain' || weather === 'storm' || weather === 'magic_storm');
     this.audio.setAmbience('town', inTown);
     this.audio.setAmbience('birds', r.biome === 'forest' || r.biome === 'temperate');
     this.audio.setAmbience('cave', r.biome === 'mountain' && !inTown);
     this.audio.setForgeAmbient(inTown);
-    let surface: 'grass' | 'stone' | 'wood' | 'water' | 'snow' = 'grass';
-    if (indoors) surface = 'wood';
-    else if (r.biome === 'snow') surface = 'snow';
-    else if (r.biome === 'desert' || r.biome === 'mountain' || r.biome === 'volcanic') surface = 'stone';
-    else if (inTown) surface = 'stone';
-    this.audio.setSurface(surface);
+    const { x, z } = this.player.root.position;
+    if (indoors || this.world.getBridgeAt(x, z)) this.footing = 'wood';
+    else if (this.world.getWaterBodyAt(x, z) && this.groundAt(x, z) < 0) this.footing = 'water';
+    else if (r.biome === 'snow') this.footing = 'snow';
+    else if (inTown || r.biome === 'desert' || r.biome === 'mountain' || r.biome === 'volcanic') this.footing = 'stone';
+    else if (r.biome === 'swamp' || this.groundMoisture > 0.65) this.footing = 'mud';
+    else this.footing = 'grass';
+    this.audio.setSurface(this.footing);
   }
 
   /** Clave de clima de la región actual ('clear', 'rain', 'snow'...). */
@@ -3327,6 +3345,7 @@ class Game {
 
   async quitToTitle() {
     this.state.screen = 'title';
+    this.audio.setSoundscape();
     await this.saveGame(true);
     if (this.dungeon) this.exitDungeon();
     if (this.interiors.current) this.exitBuilding(true);

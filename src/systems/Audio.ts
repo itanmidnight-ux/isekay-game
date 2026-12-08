@@ -1,10 +1,13 @@
+import type { TravelSurface } from './Locomotion';
+
 // Fully procedural audio: generative adaptive music, layered ambience and synthesized SFX.
-// No external files, works offline, and keeps the WebAudio graph small on Android.
+// Original offline soundscapes supplement the small procedural WebAudio graph.
 export type Mood =
   | 'town' | 'field' | 'forest' | 'mountain' | 'desert'
   | 'snow' | 'dark' | 'battle' | 'menu' | 'celestial';
 
-export type Surface = 'grass' | 'stone' | 'wood' | 'water' | 'snow';
+export type Soundscape = 'forest' | 'meadow' | 'mountain' | 'desert' | 'wetland' | 'cavern';
+export type Surface = TravelSurface;
 export type AmbientLayer = 'wind' | 'rain' | 'water' | 'birds' | 'town' | 'cave' | 'forge';
 type ContinuousLayer = 'wind' | 'rain' | 'water' | 'town';
 
@@ -46,6 +49,9 @@ export class AudioSystem {
   sfxGain!: GainNode;
 
   private started = false;
+  private soundscape?: Soundscape;
+  private landscape?: { audio: HTMLAudioElement; gain: GainNode };
+
   private mood: Mood = 'field';
   private nextNote = 0;
   private step = 0;
@@ -175,6 +181,41 @@ export class AudioSystem {
     this.step = 0;
     if (mood === 'battle') this.targetIntensity = 1;
     if (this.ctx) this.applyAmbientMix(this.ctx.currentTime);
+  }
+
+  setSoundscape(soundscape?: Soundscape) {
+    if (!this.ctx || this.soundscape === soundscape) return;
+    const previous = this.landscape;
+    if (previous) {
+      const now = this.ctx.currentTime;
+      previous.gain.gain.cancelScheduledValues(now);
+      previous.gain.gain.setTargetAtTime(0, now, 0.16);
+      window.setTimeout(() => {
+        previous.audio.pause();
+        previous.audio.removeAttribute('src');
+        previous.audio.load();
+        previous.gain.disconnect();
+      }, 650);
+    }
+    this.soundscape = soundscape;
+    this.landscape = undefined;
+    if (!soundscape) return;
+    const audio = new Audio(`./world-detail/${soundscape}.ogg`);
+    audio.loop = true;
+    const source = this.ctx.createMediaElementSource(audio);
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(gain).connect(this.ambientGain);
+    this.landscape = { audio, gain };
+    audio.play().then(() => {
+      if (this.landscape?.audio !== audio || !this.ctx) return;
+      gain.gain.setTargetAtTime(0.36, this.ctx.currentTime, 0.45);
+    }).catch(() => {
+      // A missing optional file should not be retried every game frame.
+      if (this.landscape?.audio === audio) this.landscape = undefined;
+      source.disconnect();
+      gain.disconnect();
+    });
   }
 
   setBattle(on: boolean) {
@@ -609,6 +650,10 @@ export class AudioSystem {
       case 'water':
         this.noise(0.13, 1800, 0.10, 'bandpass', 3600, 0, 0.65);
         this.tone(260, 0.09, 0.025, 'sine', 470);
+        break;
+      case 'mud':
+        this.noise(0.12, 580, 0.078, 'bandpass', 280, 0, 0.6);
+        this.noise(0.19, 1160, 0.028, 'lowpass', 300, 0.035, 0.75);
         break;
       case 'snow':
         this.noise(0.11, 3300, 0.055, 'lowpass', 1100, 0, 0.45);

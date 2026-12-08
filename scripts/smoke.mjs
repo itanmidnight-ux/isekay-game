@@ -10,10 +10,17 @@ let server;
 if (!gameUrl) {
   const html = await readFile('dist/index.html');
   const manifest = await readFile('dist/manifest.webmanifest');
-  server = createServer((request, response) => {
+  server = createServer(async (request, response) => {
     if (request.url === '/index.html') response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
     else if (request.url === '/manifest.webmanifest') response.writeHead(200, { 'Content-Type': 'application/manifest+json' }).end(manifest);
-    else response.writeHead(404).end();
+    else if (/^\/world-detail\/[a-z_]+(?:-(?:albedo|normal))?\.(?:png|ogg)$/.test(request.url)) {
+      try {
+        const asset = await readFile('dist' + request.url);
+        response.writeHead(200, { 'Content-Type': request.url.endsWith('.png') ? 'image/png' : 'audio/ogg' }).end(asset);
+      } catch {
+        response.writeHead(404).end();
+      }
+    } else response.writeHead(404).end();
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -135,6 +142,12 @@ try {
   await evaluate(`document.querySelector('[data-a="start"]').click()`);
   await waitFor(`document.body.classList.contains('in-game') && document.querySelector('[data-upad-id="attack"]')`, 60000);
   results.gameStarted = true;
+  const requireDetail = process.env.ISEKAI_REQUIRE_DETAIL === '1';
+  if (requireDetail) {
+    await waitFor(`['aldoria-albedo.png', 'aldoria-normal.png'].every(name =>
+      performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/world-detail/' + name) && entry.decodedBodySize > 0))`, 30000);
+    results.offlineTerrainLoaded = true;
+  }
   await waitFor(`!document.querySelector('.mui-touch').hidden && !document.querySelector('.mui-touch').inert`);
   await sleep(1500);
   const townShot = await send('Page.captureScreenshot', { format: 'png' });
@@ -310,6 +323,11 @@ try {
   await touchInteract();
   await waitFor(`document.body.innerText.includes('Cueva de los Lobos · Piso 1/3')`, 15000);
   results.dungeonEntered = true;
+  if (requireDetail) {
+    await waitFor(`performance.getEntriesByType('resource').some(entry =>
+      entry.name.endsWith('/world-detail/cavern.ogg') && entry.decodedBodySize > 0)`, 30000);
+    results.offlineSoundscapeLoaded = true;
+  }
   await sleep(2000);
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile('/tmp/opencode/isekai-dungeon.png', Buffer.from(shot.data, 'base64'));
