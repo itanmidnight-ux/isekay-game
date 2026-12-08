@@ -1,3 +1,4 @@
+import { blendTerrainLayers, finishSurface } from '../render/TextureGen';
 import { useWorldDetail } from '../render/WorldDetail';
 import { caravanPath } from './Caravans';
 import { CARAVAN_ROUTES } from '../data/caravanRoutes';
@@ -22,6 +23,7 @@ export interface WorldSector {
   group: THREE.Group;
   biome: string;
   regionId: string;
+  wildflowers?: THREE.InstancedMesh;
 }
 
 export interface TownPlacement {
@@ -102,9 +104,9 @@ export class World {
   private readonly townVisibilityRange = 460;
   private readonly lightVisibilityRange = 150;
 
-  private settings: { quality: 'low' | 'medium' | 'high' } = { quality: 'high' };
+  private settings: { quality: 'low' | 'medium' | 'high' | 'ultra' } = { quality: 'high' };
 
-  constructor(scene: THREE.Scene, settings?: { quality: 'low' | 'medium' | 'high' }) {
+  constructor(scene: THREE.Scene, settings?: { quality: 'low' | 'medium' | 'high' | 'ultra' }) {
     if (settings) {
       this.settings = settings;
       const profile = worldQualityProfile(settings.quality);
@@ -172,6 +174,21 @@ export class World {
       this.dungeonLandmarks.set(poi.id, { group: landmark, x, z });
       // Two stone piers make the ruin solid while keeping its central approach clear.
       for (const side of [-1, 1]) this.colliders.push({ x: x + side * 2.25, z: z - 0.85, hw: 0.52, hd: 0.52 });
+    }
+    const riverVertex = new THREE.Vector3();
+    for (const water of this.waterBodies.values()) {
+      water.group.updateWorldMatrix(true, true);
+      water.group.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        const depth = node.geometry.getAttribute('waterDepth');
+        if (!depth) return;
+        const vertices = node.geometry.getAttribute('position');
+        for (let i = 0; i < vertices.count; i++) {
+          riverVertex.fromBufferAttribute(vertices, i).applyMatrix4(node.matrixWorld);
+          depth.setX(i, Math.max(0, riverVertex.y - this.height(riverVertex.x, riverVertex.z)));
+        }
+        depth.needsUpdate = true;
+      });
     }
     for (const collider of this.colliders) this.colliderGrid.insert(collider);
     for (const collider of this.gateColliders) this.gateGrid.insert(collider);
@@ -413,6 +430,7 @@ export class World {
       vertexColors: true, normalMap: getDetailTexture('terrain'), roughness: 0.98,
       normalScale: new THREE.Vector2(0.19, 0.19), side: THREE.DoubleSide,
     });
+    finishSurface(material, 'stone');
     useWorldDetail(material, 'road', this.settings.quality);
     const lanes = [-2.65, -2.03, -1.16, -0.86, 0, 0.86, 1.16, 2.03, 2.65];
     const shades = [0x8c8068, 0xa7987b, 0x76684f, 0x817256, 0xb4a487, 0x817256, 0x76684f, 0xa7987b, 0x8c8068];
@@ -454,7 +472,7 @@ export class World {
     }
   }
 
-  setQuality(quality: 'low' | 'medium' | 'high') {
+  setQuality(quality: 'low' | 'medium' | 'high' | 'ultra') {
     const profile = worldQualityProfile(quality);
     if (this.settings.quality === quality && this.loadedRadius === profile.loadedRadius && this.sectorSize === profile.sectorSize) return;
     this.settings.quality = quality;
@@ -471,6 +489,7 @@ export class World {
     this.group.remove(sector.group);
     this.propGrids.delete(sector.id);
     sector.group.traverse((object: any) => {
+      if (object instanceof THREE.InstancedMesh) object.dispose();
       object.geometry?.dispose();
       const materials = Array.isArray(object.material) ? object.material : object.material ? [object.material] : [];
       for (const material of materials) material.dispose();
@@ -561,6 +580,13 @@ export class World {
     // Continue one sector per frame even when the player stays in this sector.
     const next = this.loadQueue.shift();
     if (next && !this.sectors.has(next.id)) this.loadSector(next.sx, next.sz);
+    const flowerRange = { low: 36, medium: 52, high: 74, ultra: 100 }[this.settings.quality];
+    for (const sector of this.sectors.values()) {
+      if (!sector.wildflowers) continue;
+      const dx = playerX - clamp(playerX, sector.x, sector.x + sector.size);
+      const dz = playerZ - clamp(playerZ, sector.z, sector.z + sector.size);
+      sector.wildflowers.visible = dx * dx + dz * dz <= flowerRange * flowerRange;
+    }
     this.updateWaterBodies(playerX, playerZ);
   }
 
@@ -640,7 +666,7 @@ export class World {
       const dx = playerX - place.center.x;
       const dz = playerZ - place.center.z;
       const d2 = dx * dx + dz * dz;
-      const visible = d2 < this.townVisibilityRange * this.townVisibilityRange * (this.settings.quality === 'high' ? 1 : 0.6);
+      const visible = d2 < this.townVisibilityRange * this.townVisibilityRange * ((this.settings.quality === 'high' || this.settings.quality === 'ultra') ? 1 : 0.6);
       place.instance.group.visible = visible;
       const lit = this.lampLevel > 0 && visible && d2 < this.lightVisibilityRange * this.lightVisibilityRange;
       const lights = this.townLights.get(id);
@@ -660,7 +686,7 @@ export class World {
     const x0 = sx * size, z0 = sz * size;
     const px = this.previousPosition.x, pz = this.previousPosition.z;
     const nearestX = clamp(px, x0, x0 + size), nearestZ = clamp(pz, z0, z0 + size);
-    const detailedTrees = this.settings.quality === 'high' && Number.isFinite(px + pz)
+    const detailedTrees = (this.settings.quality === 'high' || this.settings.quality === 'ultra') && Number.isFinite(px + pz)
       && Math.hypot(px - nearestX, pz - nearestZ) <= 36;
     const region = regionAt(x0 + size / 2, z0 + size / 2);
     const group = new THREE.Group();
@@ -670,8 +696,8 @@ export class World {
     const verts: number[] = [];
     const colors: number[] = [];
     const steps = region.biome === 'mountain'
-      ? this.settings.quality === 'high' ? 28 : this.settings.quality === 'medium' ? 22 : 16
-      : this.settings.quality === 'high' ? 20 : this.settings.quality === 'medium' ? 18 : 14;
+      ? (this.settings.quality === 'high' || this.settings.quality === 'ultra') ? 28 : this.settings.quality === 'medium' ? 22 : 16
+      : (this.settings.quality === 'high' || this.settings.quality === 'ultra') ? 20 : this.settings.quality === 'medium' ? 18 : 14;
     const heightStride = steps + 1;
     const sampledHeights = new Float64Array(heightStride * heightStride);
     for (let iz = 0; iz <= steps; iz++) {
@@ -731,8 +757,9 @@ export class World {
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.computeVertexNormals();
-    const terrainMaterial = this.terrainMat.clone();
+    const terrainMaterial = finishSurface(this.terrainMat.clone(), 'terrain');
     useWorldDetail(terrainMaterial, region.id, this.settings.quality);
+    blendTerrainLayers(terrainMaterial);
     const terrain = new THREE.Mesh(geo, terrainMaterial);
     terrain.receiveShadow = true;
     group.add(terrain);
@@ -804,19 +831,35 @@ export class World {
       group.add(mesh);
     }
 
-    // Flowers
-    const flowers: Part[] = [];
+    const blooms: { x: number; y: number; z: number; tint: number }[] = [];
     for (let i = 0; i < 12; i++) {
-      const px = x0 + rng() * size, pz = z0 + rng() * size;
-      const py = this.height(px, pz);
-      if (py < WATER_LEVEL && this.getWaterBodyAt(px, pz)) continue;
-      const f = flower([0xffd4e8, 0xffef8a, 0x9fe8ff][Math.floor(rng() * 3)]);
-      for (const p of f) { p.geo.translate(px, py, pz); flowers.push(p); }
+      const x = x0 + rng() * size, z = z0 + rng() * size;
+      const y = this.height(x, z);
+      if (y < WATER_LEVEL && this.getWaterBodyAt(x, z)) continue;
+      blooms.push({ x, y, z, tint: [0xffd4e8, 0xffef8a, 0x9fe8ff][Math.floor(rng() * 3)] });
     }
-    if (flowers.length) group.add(mergedMesh(flowers));
+    let wildflowers: THREE.InstancedMesh | undefined;
+    if (blooms.length) {
+      const parts = flower(0xffffff);
+      const template = mergedMesh(parts);
+      for (const part of parts) part.geo.dispose();
+      const batch = new THREE.InstancedMesh(template.geometry, template.material, blooms.length);
+      const transform = new THREE.Matrix4();
+      const tint = new THREE.Color();
+      blooms.forEach(({ x, y, z, tint: color }, index) => {
+        transform.makeRotationY(index * 2.399963);
+        transform.setPosition(x, y, z);
+        batch.setMatrixAt(index, transform);
+        batch.setColorAt(index, tint.setHex(color));
+      });
+      batch.name = 'sector-wildflowers';
+      batch.receiveShadow = true;
+      group.add(batch);
+      wildflowers = batch;
+    }
 
     this.group.add(group);
-    this.sectors.set(id, { id, x: x0, z: z0, size, group, biome: region.biome, regionId: region.id });
+    this.sectors.set(id, { id, x: x0, z: z0, size, group, biome: region.biome, regionId: region.id, wildflowers });
   }
 
   collide(x: number, z: number, radius: number) {

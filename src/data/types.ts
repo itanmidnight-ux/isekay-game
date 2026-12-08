@@ -346,7 +346,7 @@ export interface PlayerSave {
 }
 
 export interface Settings {
-  quality: 'low' | 'medium' | 'high';
+  quality: 'low' | 'medium' | 'high' | 'ultra';
   cameraSens: number;
   inversion: boolean;
   music: number; sfx: number;

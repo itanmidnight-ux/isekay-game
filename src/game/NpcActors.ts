@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import type { NpcDef, EnemyDef } from '../data/types';
 import { box, cyl, cone, sph, mergedMesh, transform, type Part } from '../world/Build';
@@ -392,12 +393,17 @@ export class NpcActors {
     const demonHorn = 0x2b1a3a;
     const demonWing = 0x3a1a2a;
 
-    // Torso con capas de ropa, cinturón, hombreras
-    parts.push(cyl(0.25, 0.31, 0.64, 12, 0, 1.14, 0, cloth));
-    parts.push(cyl(0.29, 0.29, 0.09, 12, 0, 0.86, 0, leather));
-    parts.push(box(0.1, 0.09, 0.045, 0, 0.86, 0.285, 0, 0xd8b46a));
-    parts.push(cyl(0.24, 0.34, 0.28, 12, 0, 0.77, 0, cloth));
-    
+    const tunic = [[0.31, 0.63], [0.33, 0.67], [0.29, 0.76], [0.23, 0.91],
+      [0.25, 1.13], [0.288, 1.34], [0.268, 1.43], [0.118, 1.48], [0.096, 1.47]]
+      .map(([radius, y]) => new THREE.Vector2(radius, y));
+    parts.push({ geo: new THREE.LatheGeometry(tunic, 16).scale(1, 1, 0.72), color: cloth });
+    parts.push({ geo: transform(new THREE.TorusGeometry(0.105, 0.017, 5, 16),
+      0, 1.474, 0.007, Math.PI / 2), color: leather });
+    parts.push(cyl(0.237, 0.25, 0.063, 14, 0, 0.879, 0, leather));
+    parts.at(-1)!.geo.scale(1, 1, 0.77);
+    const buckle = new THREE.TorusGeometry(0.046, 0.009, 4, 6).scale(1, 0.75, 0.43);
+    parts.push({ geo: transform(buckle, 0, 0.88, 0.191, 0, 0, Math.PI / 6), color: gold });
+
     const limbParts: { x: number; y: number; parts: Part[] }[] = [];
     for (const side of [-1, 1]) {
       const hip = side * 0.13;
@@ -405,11 +411,16 @@ export class NpcActors {
       limbParts.push(
         { x: hip, y: 0.75, parts: [
           cyl(0.08, 0.095, 0.57, 8, hip, 0.45, 0, 0x30354a),
-          box(0.18, 0.2, 0.28, hip, 0.135, 0.055, 0, leather),
+          { geo: transform(new THREE.SphereGeometry(1, 10, 7), hip, 0.11, 0.055,
+            0, 0, 0, 0.087, 0.092, 0.143), color: leather },
+          { geo: transform(new THREE.SphereGeometry(1, 10, 5), hip, 0.043, 0.057,
+            0, 0, 0, 0.089, 0.029, 0.148), color: 0x2c221d },
         ] },
         { x: shoulder, y: 1.4, parts: [
           cyl(0.07, 0.09, 0.5, 8, shoulder, 1.16, 0, cloth),
-          sph(0.074, shoulder, 0.88, 0, skin, 8),
+          cyl(0.075, 0.069, 0.047, 9, shoulder, 0.93, 0, leather),
+          { geo: transform(new THREE.SphereGeometry(1, 9, 7), shoulder, 0.868, 0.013,
+            0, 0, -side * 0.13, 0.047, 0.071, 0.036), color: skin },
         ] },
       );
       // Hombreras para guardias y nobles
@@ -438,9 +449,9 @@ export class NpcActors {
     for (const side of [-1, 1]) {
       const x = side * 0.065;
       eyeParts.push(
-        { geo: transform(new THREE.SphereGeometry(1, 10, 8), x, eyeHeight, 0.136, 0, 0, 0, 0.035, 0.016, 0.017), color: 0xf5f2ec },
-        sph(0.013, x, eyeHeight, 0.153, irisColor, 8),
-        sph(0.006, x, eyeHeight, 0.164, 0x141324, 8),
+        { geo: transform(new THREE.SphereGeometry(1, 10, 8), x, eyeHeight, 0.136, 0, 0, 0, 0.029, 0.012, 0.014), color: 0xdfd5c5 },
+        sph(0.010, x, eyeHeight, 0.153, irisColor, 8),
+        sph(0.005, x, eyeHeight, 0.160, 0x141324, 8),
       );
       headParts.push(box(0.059, 0.012, 0.014, x, 1.727, 0.145, side * -0.09, hair));
       if (isElf || isBeastkin) {
@@ -478,7 +489,7 @@ export class NpcActors {
         wingGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 0.75, 0.7, 0, 0, 0.25], 2));
         wingGeo.setIndex([0, 1, 2, 0, 2, 3]);
         wingGeo.computeVertexNormals();
-        wing.add(new THREE.Mesh(wingGeo, new THREE.MeshLambertMaterial({ color: demonWing, side: THREE.DoubleSide })));
+        wing.add(new THREE.Mesh(wingGeo, finishSurface(new THREE.MeshStandardMaterial({ color: demonWing, side: THREE.DoubleSide }), 'leather')));
         body.add(wing);
         proceduralRaceDecor.push(wing);
       }
@@ -539,6 +550,8 @@ export class NpcActors {
       vertexColors: true, roughness: 0.77,
       normalMap: getDetailTexture('skin'), normalScale: new THREE.Vector2(0.1, 0.1),
     });
+    finishSurface(material, 'fabric');
+    finishSurface(faceMaterial, 'skin');
     const farParts = [...parts, ...headParts, ...eyeParts, ...limbParts.flatMap(limb => limb.parts)];
     const mesh = mergedMesh(farParts.map(part => ({ ...part, geo: part.geo.clone() })), material);
     body.add(mesh);
@@ -571,7 +584,7 @@ export class NpcActors {
     if (guard) {
       saluteArm = new THREE.Group();
       saluteArm.position.set(0.33, 1.16, 0.02);
-      const vambrace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), new THREE.MeshLambertMaterial({ color: metal }));
+      const vambrace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), finishSurface(new THREE.MeshStandardMaterial({ color: metal, metalness: 0.6, roughness: 0.52 }), 'metal'));
       vambrace.position.y = -0.2;
       vambrace.castShadow = true;
       saluteArm.add(vambrace);

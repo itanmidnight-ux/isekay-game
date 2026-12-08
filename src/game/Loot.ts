@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import type { EnemyDef, ItemDef } from '../data/types';
 import { ITEMS } from '../data/items';
@@ -51,7 +52,7 @@ export class LootSystem {
   private material(rarity: string, color: number) {
     let mat = this.materials.get(rarity);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.35, emissive: color, emissiveIntensity: 0.12 });
+      mat = finishSurface(new THREE.MeshStandardMaterial({ color, roughness: 0.38, metalness: 0.35, emissive: color, emissiveIntensity: 0.12 }), 'metal');
       this.materials.set(rarity, mat);
     }
     return mat;

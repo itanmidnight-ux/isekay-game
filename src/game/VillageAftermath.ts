@@ -1,10 +1,11 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import type { TownInstance } from '../world/Town';
 import { hash, mulberry32 } from '../core/MathUtils';
 
-const scorchMaterial = new THREE.MeshBasicMaterial({ color: 0x211d1b, transparent: true, opacity: 0.64, depthWrite: false });
-const charMaterial = new THREE.MeshStandardMaterial({ color: 0x302720, roughness: 1 });
-const rubbleMaterial = new THREE.MeshStandardMaterial({ color: 0x625b54, roughness: 1 });
+const scorchMaterial = finishSurface(new THREE.MeshStandardMaterial({ color: 0x211d1b, roughness: 0.97, transparent: true, opacity: 0.64, depthWrite: false }), 'terrain');
+const charMaterial = finishSurface(new THREE.MeshStandardMaterial({ color: 0x302720, roughness: 1 }), 'wood');
+const rubbleMaterial = finishSurface(new THREE.MeshStandardMaterial({ color: 0x625b54, roughness: 1 }), 'stone');
 const scorchGeometry = new THREE.CircleGeometry(1, 12);
 const charGeometry = new THREE.BoxGeometry(1, 1, 0.09);
 const rubbleGeometry = new THREE.IcosahedronGeometry(1, 0);

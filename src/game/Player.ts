@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Appearance, PlayerSave, StatKey, WeaponType, SchoolKey } from '../data/types';
@@ -154,8 +155,8 @@ export class Player {
   private cape = new THREE.Group();
   private hairPivots: THREE.Group[] = [];
   private bodyMaterial: THREE.MeshStandardMaterial;
-  private eyeMaterial: THREE.MeshToonMaterial;
-  private magicMaterial: THREE.MeshToonMaterial;
+  private eyeMaterial: THREE.MeshStandardMaterial;
+  private magicMaterial: THREE.MeshStandardMaterial;
   private weaponType: ModelWeapon = 'sword';
   private weaponOnLeft = false;
   private attackDuration = 0.55;
@@ -203,18 +204,19 @@ export class Player {
       emissive: 0x000000,
       emissiveIntensity: 0,
     });
-    this.eyeMaterial = new THREE.MeshToonMaterial({
+    finishSurface(this.bodyMaterial, 'skin');
+    this.eyeMaterial = finishSurface(new THREE.MeshStandardMaterial({
       color: new THREE.Color(appearance.eyeColor),
       emissive: new THREE.Color(appearance.eyeColor),
       emissiveIntensity: 1.5,
-      gradientMap: toonGradient(),
-    });
-    this.magicMaterial = new THREE.MeshToonMaterial({
+      roughness: 0.32,
+    }), 'skin');
+    this.magicMaterial = finishSurface(new THREE.MeshStandardMaterial({
       color: 0x9fe8ff,
       emissive: 0x8fd8ff,
       emissiveIntensity: 0.25,
-      gradientMap: toonGradient(),
-    });
+      roughness: 0.27,
+    }), 'metal');
 
     const body = new THREE.Group();
     const head = new THREE.Group();
@@ -322,7 +324,9 @@ export class Player {
     const eyeMesh = new THREE.Mesh(mergeColored(eyeParts), this.eyeMaterial);
     head.add(eyeMesh);
     // Brillo de ojos como mesh separado para mejor control
-    const eyeGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false });
+    const eyeGlowMaterial = finishSurface(new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: 0.19, transparent: true, opacity: 0.82, depthWrite: false,
+    }), 'water');
     const eyeGlowMesh = new THREE.Mesh(mergeColored(eyeGlowParts), eyeGlowMaterial);
     eyeGlowMesh.renderOrder = 10;
     head.add(eyeGlowMesh);

@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import type { EnemyDef, ItemDef, SkillDef } from '../data/types';
 import { SKILLS } from '../data/skills';
@@ -9,6 +10,13 @@ import { enemyAttackWindup, enemyAttackDash, enemyAttackImpact, enemyAttackStyle
 import { hasNpcLineOfSight } from './NpcCombat';
 import { resolveNpcStep } from './NpcMovement';
 import { enemyCanSeeByFacing, nearestVisibleEnemyTarget } from './EnemyTargeting';
+
+function combatLight(color: THREE.ColorRepresentation, opacity = 1) {
+  return finishSurface(new THREE.MeshStandardMaterial({
+    color, emissive: color, emissiveIntensity: 1.25, roughness: 0.36,
+    transparent: opacity < 1, opacity, depthWrite: opacity === 1,
+  }), 'metal');
+}
 
 export interface CombatHooks {
   playerPosition(): THREE.Vector3;
@@ -184,7 +192,7 @@ export class CombatSystem {
     const color = element === 'fire' ? 0xff7540 : element === 'nature' ? 0x75cf62 : 0xd8c49a;
     const arrow = new THREE.Mesh(
       new THREE.CylinderGeometry(0.018, 0.024, 0.78, 5),
-      new THREE.MeshBasicMaterial({ color, toneMapped: false }),
+      combatLight(color),
     );
     arrow.position.copy(origin);
     arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
@@ -264,8 +272,8 @@ export class CombatSystem {
       return;
     }
     const color = skill.element === 'dark' ? 0x9863ff : skill.element === 'fire' ? 0xff7540 : 0x75e69a;
-    const body = new THREE.MeshStandardMaterial({ color, roughness: 0.72, emissive: color, emissiveIntensity: 0.2 });
-    const accent = new THREE.MeshStandardMaterial({ color: 0xd8ffbd, emissive: color, emissiveIntensity: 0.5 });
+    const body = finishSurface(new THREE.MeshStandardMaterial({ color, roughness: 0.72, emissive: color, emissiveIntensity: 0.2 }), 'wood');
+    const accent = finishSurface(new THREE.MeshStandardMaterial({ color: 0xd8ffbd, emissive: color, emissiveIntensity: 0.5 }), 'fabric');
     const group = new THREE.Group();
     group.name = `summon-${skill.id}`;
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.5, 3, 7), body);
@@ -349,7 +357,7 @@ export class CombatSystem {
     const geometry = element === 'physical'
       ? new THREE.CylinderGeometry(0.035, 0.035, 0.72, 5)
       : new THREE.IcosahedronGeometry(0.22, 1);
-    const material = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+    const material = combatLight(color);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(from);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
@@ -405,7 +413,7 @@ export class CombatSystem {
     const geometry = physical
       ? new THREE.CylinderGeometry(0.035, 0.035, 0.68, 5)
       : new THREE.IcosahedronGeometry(0.2, 1);
-    const material = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+    const material = combatLight(color);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(from);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), velocity.clone().normalize());
@@ -578,24 +586,27 @@ export class CombatSystem {
           r.state = 'attack';
           r.timer = r.attackDuration;
           r.attackHit = false;
-          r.attackLunged = false;
+          r.attackLungeDistance = Math.min(enemyAttackDash(r.def), Math.max(0, dist - r.def.attackRange * 0.65));
+          r.attackLungeApplied = 0;
         }
       } else if (r.state === 'attack') {
-        if (!r.attackLunged) {
-          const dash = enemyAttackDash(r.def);
-          if (dash > 0 && dist > 0.01) {
-            const direction = toPlayer.normalize();
-            const distance = Math.min(dash, Math.max(0, dist - r.def.attackRange * 0.65));
-            const stepCount = Math.max(1, Math.ceil(distance / 0.2));
-            for (let step = 0; step < stepCount; step++) {
-              const nextX = r.group.position.x + direction.x * distance / stepCount;
-              const nextZ = r.group.position.z + direction.z * distance / stepCount;
-              if (this.hooks.collides?.(nextX, nextZ, Math.max(0.35, r.def.scale * 0.45))) break;
-              r.group.position.x = nextX;
-              r.group.position.z = nextZ;
+        const approach = THREE.MathUtils.smoothstep(1 - r.timer / r.attackDuration, 0, 0.45);
+        const intended = r.attackLungeDistance * approach;
+        const advance = intended - r.attackLungeApplied;
+        if (advance > 0) {
+          const steps = Math.ceil(advance / 0.2);
+          const dx = Math.sin(r.group.rotation.y) * advance / steps;
+          const dz = Math.cos(r.group.rotation.y) * advance / steps;
+          for (let step = 0; step < steps; step++) {
+            const x = r.group.position.x + dx, z = r.group.position.z + dz;
+            if (this.hooks.collides?.(x, z, Math.max(0.35, r.def.scale * 0.45))) {
+              r.attackLungeDistance = 0;
+              break;
             }
+            r.group.position.x = x;
+            r.group.position.z = z;
           }
-          r.attackLunged = true;
+          r.attackLungeApplied = intended;
         }
         if (!r.attackHit && r.timer <= r.attackDuration * 0.55) {
           const resist = target?.id === 'player' ? player.resist?.(r.def.element) ?? 0 : 0;
@@ -743,7 +754,7 @@ export class CombatSystem {
     let mesh: THREE.Object3D;
     if (style === 'web') {
       const group = new THREE.Group();
-      const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.88 });
+      const material = combatLight(color, 0.88);
       for (let i = 0; i < 3; i++) {
         const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16 + i * 0.11, 0.022, 5, 12), material);
         ring.rotation.set(i * 0.8, i * 0.55, i * 0.65); group.add(ring);
@@ -754,7 +765,7 @@ export class CombatSystem {
       }
       mesh = group;
     } else {
-      mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 1), new THREE.MeshBasicMaterial({ color }));
+      mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 1), combatLight(color));
     }
     mesh.position.copy(from);
     this.scene.add(mesh);
@@ -782,7 +793,7 @@ export class CombatSystem {
   groundHeight(x: number, z: number) { return (this.hooks as any).groundHeight?.(x, z) ?? 0; }
 
   private spawnSlash(position: THREE.Vector3, forward: THREE.Vector3, color: number) {
-    const mesh = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.055, 5, 18, Math.PI * 1.35), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.055, 5, 18, Math.PI * 1.35), combatLight(color, 0.9));
     mesh.position.copy(position).add(new THREE.Vector3(0, 1, 0));
     mesh.rotation.y = Math.atan2(forward.x, forward.z);
     mesh.rotation.z = -0.8;
@@ -793,7 +804,7 @@ export class CombatSystem {
   }
 
   private spawnOrb(position: THREE.Vector3, color: number, scale = 1) {
-    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42 * scale, 1), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
+    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42 * scale, 1), combatLight(color, 0.8));
     mesh.position.copy(position);
     this.scene.add(mesh);
     this.attackFx.push(mesh);

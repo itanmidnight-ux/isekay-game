@@ -1,5 +1,8 @@
+import { terrainWetness } from './render/TextureGen';
+import { RenderPipeline } from './core/RenderPipeline';
+import { auditVisibleMeshes } from './render/QualityAudit';
 import { Caravans } from './game/Caravans';
-import { buildSkyReflections } from './render/SkyReflections';
+import { buildSkyReflections, skyWeather } from './render/SkyReflections';
 import { sweepMovement } from './core/SweptMovement';
 import { DoorPanel } from './world/DoorPanel';
 import * as THREE from 'three';
@@ -139,6 +142,8 @@ class Game {
   /** Resolución dinámica: conserva el detalle y solo baja si el móvil se ahoga. */
   private dynamicScale = 1;
   private adaptTimer = 0;
+  private shadowTimer = 0;
+  private sunLight?: THREE.DirectionalLight;
   private autosaveTimer = 0;
   private spawnTimer = 0;
   private healerCooldown = 0;
@@ -243,8 +248,10 @@ class Game {
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setSize(width, height, false);
     this.renderer.shadowMap.enabled = settings.quality !== 'low';
-    // PCF clásico es notablemente más barato en GPU móvil que PCFSoft.
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.info.autoReset = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -252,19 +259,33 @@ class Game {
 
   private pixelRatio() {
     const base = window.devicePixelRatio || 1;
-    const cap = settings.quality === 'low' ? 1 : settings.quality === 'medium' ? 1.25 : 1.5;
+    const cap = settings.quality === 'low' ? 1 : settings.quality === 'medium' ? 1.25 : settings.quality === 'high' ? 1.5 : 2;
     return Math.min(base, cap) * (settings.renderScale || 1) * this.dynamicScale;
   }
 
   private skyReflections?: THREE.WebGLRenderTarget;
+  private lastReflection = -100;
+  private pipeline?: RenderPipeline;
+
+  private refreshReflections(force = false) {
+    if (settings.quality === 'low' || this.dungeon || this.interiors?.current) return;
+    const period = settings.quality === 'ultra' ? 9 : 20;
+    if (!force && skyWeather.elapsed >= this.lastReflection && skyWeather.elapsed - this.lastReflection < period) return;
+    if (!force && this.fps > 0 && this.fps < 15) return;
+    const previous = this.skyReflections;
+    this.skyReflections = buildSkyReflections(this.renderer);
+    this.scene.environment = this.skyReflections.texture;
+    this.lastReflection = skyWeather.elapsed;
+    previous?.dispose();
+  }
 
   private configureReflections() {
     if (settings.quality === 'low') {
       this.scene.environment = null;
       return;
     }
-    this.skyReflections ??= buildSkyReflections(this.renderer);
-    this.scene.environment = this.skyReflections.texture;
+    if (this.skyReflections) this.scene.environment = this.skyReflections.texture;
+    else this.refreshReflections(true);
     this.scene.environmentIntensity = 0.45;
   }
 
@@ -277,6 +298,10 @@ class Game {
     this.camera = new THREE.PerspectiveCamera(58, width / height, 0.1, 700);
     this.camera.position.set(0, 8, 18);
     this.scene.add(this.camera);
+    const renderSize = this.renderer.getSize(new THREE.Vector2());
+    this.pipeline = new RenderPipeline(this.renderer, this.scene, this.camera);
+    this.pipeline.resize(renderSize.x, renderSize.y, this.renderer.getPixelRatio());
+    this.pipeline.configure(settings.quality);
     this.viewModel = new ViewModel({
       camera: this.camera,
       skin: this.state.player.appearance.skin ? new THREE.Color(this.state.player.appearance.skin).getHex() : 0xf2c9a6,
@@ -286,14 +311,11 @@ class Game {
     this.scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffefd0, 2.2);
     sun.position.set(70, 110, 45);
-    sun.castShadow = settings.quality !== 'low';
-    const shadowSize = settings.quality === 'high' ? 1024 : 512;
-    sun.shadow.mapSize.set(shadowSize, shadowSize);
+    this.sunLight = sun;
+    this.configureShadows();
     sun.shadow.bias = -0.00035;
     sun.shadow.normalBias = 0.035;
-    sun.shadow.camera.left = -70; sun.shadow.camera.right = 70;
-    sun.shadow.camera.top = 70; sun.shadow.camera.bottom = -70;
-    sun.shadow.camera.far = 260;
+    sun.shadow.radius = 2.1;
     this.scene.add(sun);
     this.scene.add(sun.target);
     this.atmosphere = new WorldAtmosphere(this.scene, sun, hemi, this.audio, settings.quality);
@@ -593,10 +615,33 @@ class Game {
     });
   }
 
+  private configureShadows() {
+    const sun = this.sunLight;
+    if (!sun) return;
+    sun.castShadow = settings.quality !== 'low';
+    this.renderer.shadowMap.enabled = sun.castShadow;
+    const size = settings.quality === 'ultra' ? 1536 : settings.quality === 'high' ? 1024 : 512;
+    const reach = settings.quality === 'ultra' ? 70 : settings.quality === 'high' ? 55 : 37;
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapSize.set(size, size);
+    }
+    const camera = sun.shadow.camera;
+    camera.left = camera.bottom = -reach;
+    camera.right = camera.top = reach;
+    camera.far = 260;
+    camera.updateProjectionMatrix();
+    this.renderer.shadowMap.needsUpdate = sun.castShadow;
+  }
+
   applySettings() {
     this.dynamicScale = 1;
     this.renderer.setPixelRatio(this.pixelRatio());
-    this.renderer.shadowMap.enabled = settings.quality !== 'low';
+    this.pipeline?.configure(settings.quality);
+    const size = this.renderer.getSize(new THREE.Vector2());
+    this.pipeline?.resize(size.x, size.y, this.renderer.getPixelRatio());
+    this.configureShadows();
     this.world?.setQuality(settings.quality);
     this.configureReflections();
     this.audio.setVolumes(settings.music, settings.sfx);
@@ -610,6 +655,7 @@ class Game {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.setSize(width, height, false);
+    this.pipeline?.resize(width, height, this.renderer.getPixelRatio());
   }
 
   // ---------------------------------------------------------------------------
@@ -804,8 +850,16 @@ class Game {
     this.currentCameraQuaternion.copy(this.camera.quaternion);
     this.camera.position.lerpVectors(this.previousCameraPosition, this.currentCameraPosition, alpha);
     this.camera.quaternion.slerpQuaternions(this.previousCameraQuaternion, this.currentCameraQuaternion, alpha);
+    this.shadowTimer += rawDt;
+    const shadowRefresh = this.fps > 0 && this.fps < 30 ? 0.16 : 0.075;
+    if (this.renderer.shadowMap.enabled && inGame && this.shadowTimer >= shadowRefresh) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.shadowTimer = 0;
+    }
+    this.renderer.info.reset();
     try {
-      this.renderer.render(this.scene, this.camera);
+      if (inGame) this.refreshReflections();
+      this.pipeline?.render(rawDt, inGame);
     } finally {
       if (player) {
         player.root.position.copy(this.currentPlayerPosition);
@@ -828,9 +882,13 @@ class Game {
       this.adaptTimer = 0;
       if (inGame) {
         const before = this.dynamicScale;
-        if (this.fps > 0 && this.fps < 28) this.dynamicScale = Math.max(0.72, this.dynamicScale - 0.08);
-        else if (this.fps > 52) this.dynamicScale = Math.min(1, this.dynamicScale + 0.05);
-        if (before !== this.dynamicScale) this.renderer.setPixelRatio(this.pixelRatio());
+        if (this.fps > 0 && this.fps < 30) this.dynamicScale = Math.max(0.55, this.dynamicScale - 0.10);
+        else if (this.fps > 43) this.dynamicScale = Math.min(1, this.dynamicScale + 0.05);
+        if (before !== this.dynamicScale) {
+          this.renderer.setPixelRatio(this.pixelRatio());
+          const size = this.renderer.getSize(new THREE.Vector2());
+          this.pipeline?.resize(size.x, size.y, this.renderer.getPixelRatio());
+        }
       }
     }
   }
@@ -1310,6 +1368,7 @@ class Game {
     const weather = this.currentWeatherKey();
     const rain = weather === 'rain' || weather === 'storm' || weather === 'magic_storm';
     this.groundMoisture = THREE.MathUtils.clamp(this.groundMoisture + dt * (rain ? 0.09 : -0.02), 0, 1);
+    terrainWetness.value = this.groundMoisture;
     this.atmosphere.update({
       dt, hour: save.hour, elapsed: this.gameTime, region,
       player: player.root.position,
@@ -3367,7 +3426,35 @@ class Game {
   }
 }
 
+const auditTier = new URLSearchParams(window.location.search).get('quality-audit');
+if (auditTier === 'low' || auditTier === 'medium' || auditTier === 'high' || auditTier === 'ultra') settings.quality = auditTier;
 const game = new Game();
+if (auditTier !== null) {
+  Object.assign(window, {
+    qualityAuditRegions: () => REGIONS.map(({ id, center }) => ({ id, center })),
+    qualityAuditView: (x: number, z: number, yaw: number, hour: number) => {
+      if (!game.player || !game.playerSave) return;
+      const position = game.player.root.position;
+      position.set(x, game.groundAt(x, z), z);
+      game.player.runtime.vy = 0;
+      game.player.runtime.grounded = true;
+      game.playerSave.hour = hour;
+      game.rig.yaw = yaw;
+      game.rig.snap(position);
+    },
+    qualityAudit: () => {
+      const gl = game.renderer.getContext();
+      const debug = gl.getExtension('WEBGL_debug_renderer_info');
+      return {
+        ...auditVisibleMeshes(game.scene, game.camera),
+        tier: settings.quality, fps: game.fps, calls: game.renderer.info.render.calls,
+        triangles: game.renderer.info.render.triangles,
+        ratio: game.renderer.getPixelRatio(),
+        renderer: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER) as string,
+      };
+    },
+  });
+}
 game.init().catch(err => {
   console.error(err);
   boot.style.display = 'grid';

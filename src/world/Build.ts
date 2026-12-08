@@ -1,3 +1,5 @@
+import { finishSurface } from '../render/TextureGen';
+import { skyWeather } from '../render/SkyReflections';
 import { DoorPanel } from './DoorPanel';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -61,7 +63,7 @@ export function mergedMesh(parts: Part[], mat?: THREE.Material): THREE.Mesh {
     vertexColors: true, flatShading: false, map: surfaceDetail(), normalMap: getDetailTexture('terrain'),
     normalScale: new THREE.Vector2(0.12, 0.12), roughness: 0.88, metalness: 0.025,
   });
-  const mesh = new THREE.Mesh(geo, m);
+  const mesh = new THREE.Mesh(geo, m instanceof THREE.MeshStandardMaterial ? finishSurface(m, 'terrain') : m);
   mesh.castShadow = true; mesh.receiveShadow = true;
   return mesh;
 }
@@ -141,7 +143,7 @@ export function dungeonEntrance(id: string, name: string, biome: string): THREE.
 
   const portal = new THREE.Mesh(
     new THREE.PlaneGeometry(2.45, 3.35),
-    new THREE.MeshBasicMaterial({ color: glow, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }),
+    finishSurface(new THREE.MeshStandardMaterial({ color: glow, emissive: glow, emissiveIntensity: 0.75, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }), 'fabric'),
   );
   portal.position.set(0, 2.0, -0.7);
   portal.name = `dungeon-gate:${id}`;
@@ -150,8 +152,8 @@ export function dungeonEntrance(id: string, name: string, biome: string): THREE.
   return group;
 }
 
-function glowMaterial(color: number): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ color, toneMapped: false });
+function glowMaterial(color: number): THREE.MeshStandardMaterial {
+  return finishSurface(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.87, roughness: 0.36 }), 'metal');
 }
 
 function gableGeometry(w: number, h: number, depth: number): THREE.BufferGeometry {
@@ -267,7 +269,8 @@ export function rock(size: number, tint: number, rng: () => number = mulberry32(
     const bedding = Math.sin((y + x * 0.24 - z * 0.18) * 14 + seed) * 0.037;
     const erosion = Math.sin(x * 4.8 + z * 2.3 + seed) * Math.cos(y * 5.6 + z * 4.4) * 0.12;
     const f = 0.87 + bedding + erosion;
-    pos.setXYZ(i, x * size * f * 1.08, Math.max(-size * 0.43, y * size * f * 0.68), z * size * f);
+    const fracture = Math.min(y * f * 0.68, 0.42 + x * 0.19 - z * 0.13);
+    pos.setXYZ(i, x * size * f * 1.08, Math.max(-size * 0.43, fracture), z * size * f);
   }
   g.computeVertexNormals();
   const part: Part = { geo: transform(g, 0, size * 0.35, 0), color: tint };
@@ -283,10 +286,22 @@ export function grassTuft(tint: number, rng: () => number = mulberry32(hash(`gra
   return p;
 }
 export function flower(tint: number, stem = 0x4a7a3a): Part[] {
-  return [
-    { geo: transform(new THREE.CylinderGeometry(0.02, 0.02, 0.4, 3), 0, 0.2, 0), color: stem },
-    { geo: transform(new THREE.IcosahedronGeometry(0.09, 0), 0, 0.42, 0), color: tint },
+  const parts: Part[] = [
+    { geo: transform(new THREE.CylinderGeometry(0.011, 0.019, 0.36, 5), 0, 0.18, 0), color: stem },
+    { geo: transform(new THREE.IcosahedronGeometry(0.037, 0).scale(1, 0.55, 1), 0, 0.379, 0), color: 0xd9aa4e },
   ];
+  for (let petal = 0; petal < 5; petal++) {
+    const angle = petal * Math.PI * 0.4;
+    const shape = new THREE.IcosahedronGeometry(1, 0).scale(0.056, 0.011, 0.034);
+    parts.push({ geo: transform(shape, Math.cos(angle) * 0.058, 0.365, Math.sin(angle) * 0.058,
+      0, -angle, 0.24), color: tint });
+  }
+  for (const side of [-1, 1]) {
+    const leaf = new THREE.IcosahedronGeometry(1, 0).scale(0.077, 0.009, 0.026);
+    parts.push({ geo: transform(leaf, side * 0.055, side === 1 ? 0.22 : 0.14, 0,
+      0, 0.37, side * 0.37), color: stem });
+  }
+  return parts;
 }
 export function mushroom(tint: number): Part[] {
   return [
@@ -407,12 +422,30 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
   facadeBox(parts, 0.07, 0.35, 0.28, lanternOffset + 0.14, lanternY, 0.2, metal, doorFacade);
   facadeBox(glowParts, 0.23, 0.29, 0.22, lanternOffset, lanternY, 0.2, 0xffffff, doorFacade);
 
-  // Cubos, barril y jardinera junto al zócalo.
   const propOffset = Math.min(w * 0.34, w / 2 - 0.65);
-  facadeBox(parts, 0.62, 0.58, 0.58, propOffset, 0.3, 0.62, stWood(roof), doorFacade);
-  facadeBox(parts, 0.48, 0.42, 0.48, propOffset + 0.12, 0.78, 0.58, stWoodDark(roof), doorFacade);
-  facadeBox(parts, 0.62, 0.48, 0.62, -propOffset, 0.25, 0.62, foundation, doorFacade);
-  facadeBox(parts, 0.5, 0.16, 0.5, -propOffset, 0.55, 0.62, 0x4d7f4a, doorFacade);
+  const barrelX = doorCx + Math.cos(doorRot) * propOffset + doorNx * 0.62;
+  const barrelZ = doorCz - Math.sin(doorRot) * propOffset + doorNz * 0.62;
+  const profile = [[0, 0], [0.22, 0], [0.26, 0.07], [0.3, 0.28], [0.28, 0.5],
+    [0.245, 0.6], [0.222, 0.6], [0.222, 0.56], [0, 0.56]]
+    .map(([radius, y]) => new THREE.Vector2(radius, y));
+  parts.push({ geo: transform(new THREE.LatheGeometry(profile, 12), barrelX, 0, barrelZ, 0, doorRot, 0), color: stWood(roof) });
+  for (const [height, radius] of [[0.09, 0.267], [0.46, 0.286]]) {
+    parts.push({ geo: transform(new THREE.TorusGeometry(radius, 0.016, 4, 12), barrelX, height, barrelZ, Math.PI / 2, 0, doorRot), color: metal });
+  }
+  for (const side of [-1, 1]) {
+    facadeBox(parts, 0.62, 0.38, 0.065, -propOffset, 0.2, 0.62 + side * 0.26, stWood(roof), doorFacade);
+    facadeBox(parts, 0.065, 0.38, 0.52, -propOffset + side * 0.28, 0.2, 0.62, stWoodDark(roof), doorFacade);
+  }
+  facadeBox(parts, 0.52, 0.09, 0.48, -propOffset, 0.31, 0.62, 0x392d25, doorFacade);
+  const planterX = doorCx - Math.cos(doorRot) * propOffset + doorNx * 0.62;
+  const planterZ = doorCz + Math.sin(doorRot) * propOffset + doorNz * 0.62;
+  for (const [index, color] of [0xbac2e4, 0xe6ceb0].entries()) {
+    for (const part of flower(color)) {
+      part.geo.scale(0.58, 0.58, 0.58);
+      part.geo.translate(planterX + (index - 0.5) * 0.23, 0.36, planterZ);
+      parts.push(part);
+    }
+  }
 
   // Tejado a dos aguas: dos losas inclinadas, cumbrera, alero y hastiales.
   const rh = Math.max(1.7, w * 0.42);
@@ -437,9 +470,12 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
   parts.push(box(0.74, 0.16, 0.78, w * 0.27, h + rh * 0.98, -d * 0.2, 0, beam));
 
   const group = new THREE.Group();
-  group.add(mergedMesh(parts, surfaceMaterial()));
+  const shell = mergedMesh(parts, surfaceMaterial());
+  shell.name = 'house-shell';
+  group.add(shell);
   if (glowParts.length) {
     const glow = new THREE.Mesh(mergeParts(glowParts), glowMaterial(opts.lit === false ? 0x69818d : 0xffc46a));
+    glow.name = opts.lit === false ? 'house-glass-unlit' : 'house-glass';
     glow.castShadow = false; glow.receiveShadow = false;
     group.add(glow);
   }
@@ -464,7 +500,9 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
   door.rotation.y = doorRot;
   group.add(door);
 
-  colliders.push({ x: 0, z: 0, hw: w / 2, hd: d / 2 });
+  colliders.push({ x: 0, z: 0, hw: w / 2, hd: d / 2 },
+    { x: barrelX, z: barrelZ, hw: 0.3, hd: 0.3 },
+    { x: planterX, z: planterZ, hw: 0.31, hd: 0.31 });
   return { group, colliders, door };
 }
 
@@ -655,6 +693,45 @@ export function shrine(stone: number, glow: number): THREE.Group {
   return g;
 }
 
+export function fireFlame(width: number, height: number, color = 0xff8738) {
+  const sheets = [0, Math.PI / 3, Math.PI * 2 / 3].map(angle =>
+    new THREE.PlaneGeometry(width, height, 2, 10).translate(0, height / 2, 0).rotateY(angle));
+  const geometry = mergeGeometries(sheets)!;
+  for (const sheet of sheets) sheet.dispose();
+  const time = { value: 0 };
+  const material = finishSurface(new THREE.MeshStandardMaterial({
+    color: 0xff994c, emissive: color, emissiveIntensity: 1, roughness: 0.82,
+    transparent: true, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
+  }), 'fabric');
+  material.onBeforeCompile = shader => {
+    shader.uniforms.flameTime = time;
+    const uniforms = 'uniform float flameTime; varying vec2 flameUv;\n';
+    shader.vertexShader = uniforms + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      flameUv = uv;
+      float sway = uv.y * uv.y;
+      transformed.x += sway * sin(flameTime * 6.0 + uv.y * 5.0) * 0.09;
+      transformed.z += sway * sin(flameTime * 4.7 + uv.y * 6.0) * 0.07;
+    `);
+    shader.fragmentShader = uniforms + shader.fragmentShader.replace('#include <alphamap_fragment>', `
+      #include <alphamap_fragment>
+      float y = flameUv.y;
+      float tongue = abs(flameUv.x - 0.5 + 0.13*y*sin(11.0*y-flameTime*7.0));
+      float edge = mix(0.46, 0.035, pow(y, 0.85));
+      diffuseColor.a *= (1.0-smoothstep(edge*0.42,edge,tongue))
+        * smoothstep(0.0,0.12,y) * (1.0-smoothstep(0.64,1.0,y));
+    `).replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      totalEmissiveRadiance *= mix(vec3(1.38,1.8,2.5), vec3(0.63,0.34,0.16), flameUv.y);
+    `);
+  };
+  material.customProgramCacheKey = () => 'folded-fire';
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'flame';
+  mesh.onBeforeRender = () => { time.value = performance.now() * 0.001; };
+  return mesh;
+}
+
 export function campfire(): THREE.Group {
   const g = new THREE.Group();
   const parts: Part[] = [];
@@ -664,8 +741,9 @@ export function campfire(): THREE.Group {
   }
   parts.push(cyl(0.62, 0.7, 0.1, 8, 0, 0.03, 0, 0x3a3a3a));
   g.add(mergedMesh(parts, surfaceMaterial()));
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.9, 6), new THREE.MeshBasicMaterial({ color: 0xffa53a, transparent: true, opacity: 0.9, toneMapped: false }));
-  flame.position.y = 0.55; flame.name = 'flame'; g.add(flame);
+  const flame = fireFlame(0.58, 0.86);
+  flame.position.y = 0.18;
+  g.add(flame);
   const l = new THREE.PointLight(0xff8a3a, 2.2, 10); l.position.y = 0.9; l.name = 'firelight'; g.add(l);
   return g;
 }
@@ -1048,6 +1126,15 @@ export function getEntranceAsset(kind: string, name: string): THREE.Group {
 
 const waterMaterials = new Map<number, THREE.MeshStandardMaterial>();
 let waterRipples: THREE.Texture | undefined;
+const waterClock = { value: 0 };
+const waterCover = { value: 0.2 };
+
+function waterGeometry(geometry: THREE.BufferGeometry, circular: boolean) {
+  const shape = new Float32Array(geometry.getAttribute('position').count).fill(circular ? 1 : 0);
+  geometry.setAttribute('waterShape', new THREE.BufferAttribute(shape, 1));
+  geometry.setAttribute('waterDepth', new THREE.BufferAttribute(new Float32Array(shape.length).fill(0.6), 1));
+  return geometry;
+}
 
 function waterMaterial(color: number) {
   let material = waterMaterials.get(color);
@@ -1057,27 +1144,78 @@ function waterMaterial(color: number) {
     color, normalMap: waterRipples, normalScale: new THREE.Vector2(0.45, 0.45),
     roughness: 0.24, transparent: true, opacity: 0.84, depthWrite: false,
   });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.waterClock = waterClock;
+    shader.uniforms.waterCover = waterCover;
+    shader.uniforms.waterSun = { value: skyWeather.direction };
+    shader.vertexShader = `uniform float waterClock, waterCover;
+      attribute float waterShape, waterDepth;
+      varying float riverbedDepth;
+      varying vec2 waterUV;
+      varying float circularWater;
+    ` + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      waterUV = uv;
+      circularWater = waterShape;
+      riverbedDepth = waterDepth;
+      float travelWave=(sin(position.x*1.24 + waterClock*1.4) + sin((position.z+position.y)*2.1-waterClock*0.7))
+        * (0.014 + waterCover*0.04);
+      transformed.y += travelWave * (1.0-circularWater);
+      transformed.z += travelWave * circularWater;
+    `);
+    shader.fragmentShader = `uniform float waterClock, waterCover;
+      uniform vec3 waterSun;
+      varying float riverbedDepth;
+      varying vec2 waterUV;
+      varying float circularWater;
+    ` + shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+      #ifdef USE_NORMALMAP_TANGENTSPACE
+        vec2 flow=vec2(waterClock*0.025,waterClock*0.017);
+        vec3 ripA=texture2D(normalMap, vNormalMapUv*3.1+flow).xyz*2.0-1.0;
+        vec3 ripB=texture2D(normalMap, vNormalMapUv*6.7-flow.yx*0.75).xyz*2.0-1.0;
+        vec3 ripples=normalize(vec3((ripA.xy+ripB.xy*0.6)*normalScale.xy*(0.6+waterCover),1.0));
+        normal=normalize(tbn*ripples);
+      #else
+        #include <normal_fragment_maps>
+      #endif
+    `).replace('#include <opaque_fragment>', `
+      float bank=mix(min(waterUV.x,1.0-waterUV.x)*2.0,1.0-length(waterUV*2.0-1.0),circularWater);
+      float wave=sin(waterUV.x*84.0+waterUV.y*131.0+waterClock*2.8)*0.5+0.5;
+      float shallows = 1.0-smoothstep(0.035,0.62,riverbedDepth);
+      float foam=max(shallows*0.68,(1.0-smoothstep(0.0,0.092,bank)))*smoothstep(0.41,0.98,wave);
+      float fresnel=pow(1.0-max(0.0,dot(normal,normalize(vViewPosition))),5.0);
+      float glint=pow(max(0.0,dot(reflect(-normalize((viewMatrix*vec4(waterSun,0.0)).xyz),normal),
+        normalize(vViewPosition))),105.0) * step(0.0,waterSun.y);
+      outgoingLight += vec3(1.0,0.76,0.42)*glint*(1.1-waterCover*0.7);
+      outgoingLight = mix(outgoingLight,vec3(0.63,0.75,0.73),foam*0.72);
+      diffuseColor.a=mix(0.50+0.22*smoothstep(0.075,1.75,riverbedDepth),0.93,max(fresnel,foam));
+      #include <opaque_fragment>
+    `);
+  };
+  material.customProgramCacheKey = () => 'flowing-water-v2';
+  finishSurface(material, 'water');
   waterMaterials.set(color, material);
   return material;
 }
 
 export function animateWater(seconds: number) {
-  waterRipples?.offset.set((seconds * 0.019) % 1, (seconds * 0.028) % 1);
+  waterClock.value = seconds;
+  waterCover.value = skyWeather.cover;
 }
 
 export function riverSegment(
   x: number, z: number, dx: number, dz: number, length: number,
   width: number, waterColor: number
 ): THREE.Mesh {
-  const geometry = new THREE.PlaneGeometry(width, length);
+  const geometry = new THREE.PlaneGeometry(width, length, 8, Math.max(1, Math.ceil(length / 22)));
   geometry.rotateX(-Math.PI / 2);
   geometry.rotateY(Math.atan2(dx, dz));
   geometry.translate(x + dx / 2, 0, z + dz / 2);
-  return new THREE.Mesh(geometry, waterMaterial(waterColor));
+  return new THREE.Mesh(waterGeometry(geometry, false), waterMaterial(waterColor));
 }
 
 export function waterPlane(size: number, color: number): THREE.Mesh {
-  return new THREE.Mesh(new THREE.CircleGeometry(size / 2, 48), waterMaterial(color));
+  return new THREE.Mesh(waterGeometry(new THREE.CircleGeometry(size / 2, 48), true), waterMaterial(color));
 }
 
 /** Bridge with railings */
@@ -1090,6 +1228,7 @@ export function bridgeGroup(length: number, width: number, style: 'wood' | 'ston
     normalMap: style === 'stone' ? getDetailTexture('stone') : getDetailTexture('wood'),
   });
 
+  finishSurface(mat, style === 'stone' ? 'stone' : 'wood');
   const deckGeo = new THREE.BoxGeometry(width, 0.5, length);
   const deck = new THREE.Mesh(deckGeo, mat);
   deck.position.set(0, 0.25, 0);
@@ -1106,7 +1245,7 @@ export function bridgeGroup(length: number, width: number, style: 'wood' | 'ston
     group.add(support);
   }
 
-  const railingMat = new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8 });
+  const railingMat = finishSurface(new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8 }), 'wood');
   const postGeo = new THREE.CylinderGeometry(0.15, 0.15, 1.2, 6);
   const railGeo = new THREE.BoxGeometry(0.18, 0.12, length);
   for (let side of [-1, 1]) {

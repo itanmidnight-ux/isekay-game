@@ -11,12 +11,12 @@ if (!gameUrl) {
   const html = await readFile('dist/index.html');
   const manifest = await readFile('dist/manifest.webmanifest');
   server = createServer(async (request, response) => {
-    if (request.url === '/index.html') response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
+    if (request.url?.split('?')[0] === '/index.html') response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
     else if (request.url === '/manifest.webmanifest') response.writeHead(200, { 'Content-Type': 'application/manifest+json' }).end(manifest);
-    else if (/^\/world-detail\/[a-z_]+(?:-(?:albedo|normal))?\.(?:png|ogg)$/.test(request.url)) {
+    else if (/^\/world-detail\/[a-z_]+(?:-(?:albedo|normal|surface)(?:-mobile)?\.webp|\.ogg)$/.test(request.url)) {
       try {
         const asset = await readFile('dist' + request.url);
-        response.writeHead(200, { 'Content-Type': request.url.endsWith('.png') ? 'image/png' : 'audio/ogg' }).end(asset);
+        response.writeHead(200, { 'Content-Type': request.url.endsWith('.webp') ? 'image/webp' : 'audio/ogg' }).end(asset);
       } catch {
         response.writeHead(404).end();
       }
@@ -83,7 +83,10 @@ try {
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 960, height: 540, deviceScaleFactor: 1, mobile: true });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  await send('Page.navigate', { url: gameUrl });
+  const measureQuality = process.env.ISEKAI_QUALITY_AUDIT === '1';
+  const targetUrl = new URL(gameUrl);
+  if (measureQuality) targetUrl.searchParams.set('quality-audit', process.env.ISEKAI_AUDIT_TIER || '1');
+  await send('Page.navigate', { url: targetUrl.href });
   await waitFor(`document.querySelector('[data-a="new"]') && document.getElementById('boot').style.display === 'none'`, 60000);
   const touch = async (selector) => {
     const touchPoint = await evaluate(`(() => {
@@ -142,19 +145,57 @@ try {
   await evaluate(`document.querySelector('[data-a="start"]').click()`);
   await waitFor(`document.body.classList.contains('in-game') && document.querySelector('[data-upad-id="attack"]')`, 60000);
   results.gameStarted = true;
+  await waitFor(`[...document.querySelectorAll('.mui-upad-btn')].length >= 6 &&
+    [...document.querySelectorAll('.mui-upad-btn')].every(button =>
+      button.querySelector('svg') && button.getAttribute('aria-label') && !button.textContent.trim())`);
   const requireDetail = process.env.ISEKAI_REQUIRE_DETAIL === '1';
   if (requireDetail) {
-    await waitFor(`['aldoria-albedo.png', 'aldoria-normal.png'].every(name =>
-      performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/world-detail/' + name) && entry.decodedBodySize > 0))`, 30000);
+    const suffix = measureQuality && process.env.ISEKAI_AUDIT_TIER === 'ultra' ? '' : '-mobile';
+    const maps = ['albedo', 'normal', 'surface'].map(kind => `aldoria-${kind}${suffix}.webp`);
+    await waitFor(`${JSON.stringify(maps)}.every(name =>
+      performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/world-detail/' + name) && entry.decodedBodySize > 0))`, 60000);
     results.offlineTerrainLoaded = true;
   }
   await waitFor(`!document.querySelector('.mui-touch').hidden && !document.querySelector('.mui-touch').inert`);
   await sleep(1500);
+  if (measureQuality) {
+    await sleep(4500);
+    const measurement = await evaluate(`new Promise(resolve => {
+      let start, frames = 0;
+      const step = now => {
+        start ??= now;
+        if (now - start >= 7000) {
+          const audit = window.qualityAudit();
+          resolve({ ...audit, sampleFps: frames * 1000 / (now - start),
+            primitives: audit.primitives.length, incompleteMaterials: audit.incompleteMaterials.length });
+        } else { frames++; requestAnimationFrame(step); }
+      };
+      requestAnimationFrame(step);
+    })`);
+    await evaluate('window.qualityAuditView(846, 405, Math.PI / 2, 17.2)');
+    await sleep(6500);
+    const rendering = await send('Page.captureScreenshot', { format: 'png' });
+    await writeFile('/tmp/opencode/isekai-quality-render.png', Buffer.from(rendering.data, 'base64'));
+    const regions = {};
+    if (process.env.ISEKAI_AUDIT_REGIONS === '1') {
+      for (const { id, center: [x, z] } of await evaluate('window.qualityAuditRegions()')) {
+        await evaluate(`window.qualityAuditView(${x}, ${z}, 0, 12)`);
+        await sleep(3500);
+        const audit = await evaluate('window.qualityAudit()');
+        regions[id] = { meshes: audit.meshes, primitives: audit.primitives.length, materialIssues: audit.materialIssues };
+        if (audit.meshes <= 1 || Object.keys(audit.materialIssues).some(issue => issue !== 'ShaderMaterial / procedural-atmosphere')) {
+          process.exitCode = 1;
+        }
+      }
+    }
+    console.log(JSON.stringify({ measurement, regions, runtimeErrors: errors }, null, 2));
+    if (errors.length) process.exitCode = 1;
+  } else {
   const townShot = await send('Page.captureScreenshot', { format: 'png' });
   const screenshotPath = '/tmp/opencode/isekai-town.png';
   await mkdir(dirname(screenshotPath), { recursive: true });
   await writeFile(screenshotPath, Buffer.from(townShot.data, 'base64'));
-  results.safeSpawnInteract = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
+  results.safeSpawnInteract = await evaluate(`document.querySelector('[data-upad-id="interact"]')?.getAttribute('aria-label') || ''`);
 
   results.firstPerson = await evaluate(`document.querySelector('.mui-root').classList.contains('mui-fp') && !document.querySelector('.mui-cam-btn')`);
   const manaText = 'document.querySelector(".mui-bar-mp")?.getAttribute("aria-valuenow")';
@@ -183,8 +224,15 @@ try {
   const mapShot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile('/tmp/opencode/isekai-map.png', Buffer.from(mapShot.data, 'base64'));
   await evaluate(`document.querySelector('[aria-label="Abrir menú"]').click()`);
-  await waitFor(`[...document.querySelectorAll('.mui-sheet button')].some(b => b.textContent.trim() === 'Guardar partida')`);
-  await evaluate(`[...document.querySelectorAll('.mui-sheet button')].find(b => b.textContent.trim() === 'Guardar partida').click()`);
+  await waitFor(`[...document.querySelectorAll('.mui-sheet button')].some(b => b.getAttribute('aria-label') === 'Guardar partida')`);
+  await waitFor(`document.querySelectorAll('.mui-menu-icon').length === 14 &&
+    [...document.querySelectorAll('.mui-menu-icon')].every(button =>
+      button.querySelector('svg') && button.getAttribute('aria-label') && !button.textContent.trim())`);
+  await waitFor(`[...document.querySelectorAll('.mui-menu-icon')].every(button => {
+    const { width, height } = button.getBoundingClientRect();
+    return width >= 48 && Math.abs(width - height) < 1 && parseFloat(getComputedStyle(button).borderTopWidth) > 0;
+  })`);
+  await evaluate(`[...document.querySelectorAll('.mui-sheet button')].find(b => b.getAttribute('aria-label') === 'Guardar partida').click()`);
   await waitFor(`document.body.innerText.includes('Partida guardada en ranura 1')`);
   results.saved = true;
   results.pauseHidesCombat = await evaluate(combatHidden);
@@ -196,8 +244,8 @@ try {
   await evaluate(`document.querySelector('[aria-label="Cerrar Menú"]').click()`);
   await waitFor(`!(${combatHidden})`);
   await touch('[aria-label="Abrir menú"]');
-  await evaluate(`[...document.querySelectorAll('[role="dialog"] .mui-card')]
-    .find(button => button.getBoundingClientRect().width > 0 && button.querySelector('.mui-card-title')?.textContent === 'Inventario').click()`);
+  await waitFor(`document.querySelector('.mui-menu-icon[aria-label="Inventario"]')?.getBoundingClientRect().width > 0`);
+  await evaluate(`document.querySelector('.mui-menu-icon[aria-label="Inventario"]').click()`);
   await waitFor(`document.querySelector('[aria-label="Cerrar Inventario"]')?.getBoundingClientRect().width > 0`);
   results.inventoryHidesCombat = await evaluate(combatHidden);
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
@@ -319,7 +367,7 @@ try {
 
   await loadAt([230, 0, -188.2], Math.PI);
   await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`);
-  results.dungeonEntranceLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
+  results.dungeonEntranceLabel = await evaluate(`document.querySelector('[data-upad-id="interact"]')?.getAttribute('aria-label') || ''`);
   await touchInteract();
   await waitFor(`document.body.innerText.includes('Cueva de los Lobos · Piso 1/3')`, 15000);
   results.dungeonEntered = true;
@@ -339,13 +387,14 @@ try {
   } finally {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...moveLeft });
   }
-  results.dungeonExitLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
+  results.dungeonExitLabel = await evaluate(`document.querySelector('[data-upad-id="interact"]')?.getAttribute('aria-label') || ''`);
   await touchInteract();
   await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`, 15000);
   results.dungeonExited = true;
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
   if (!results.caravanBoarding || !results.castConsumesMana || !results.skillPickerHidesCombat || !results.mapHidesCombat || !results.pauseHidesCombat || !results.pauseFreezesClock || !results.inventoryHidesCombat || !results.escapeRestoresCombat || !results.rotatePromptHidesCombat || !results.dialogueHidesCombat || !results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.avatarRotates || !results.capitalHome || !results.villageHome || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  }
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;

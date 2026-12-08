@@ -193,7 +193,7 @@ export class GameUI {
       ? `<section class="rpg-title-drawer">
           <header><div><span class="rpg-eyebrow">Calidad gráfica</span><h3>Ajustes rápidos</h3></div><button class="rpg-icon-btn" data-a="close-drawer" aria-label="Cerrar ajustes">×</button></header>
           <div class="rpg-setting-grid">
-            ${(['low', 'medium', 'high'] as Settings['quality'][]).map(level => `<button class="rpg-setting-choice ${level === quality ? 'is-selected' : ''}" data-quality="${level}"><b>${level === 'low' ? 'Baja' : level === 'medium' ? 'Media' : 'Alta'}</b><small>${level === 'low' ? 'Ahorro de batería' : level === 'medium' ? 'Equilibrada' : 'Máximo detalle'}</small></button>`).join('')}
+            ${(['low', 'medium', 'high', 'ultra'] as Settings['quality'][]).map(level => `<button class="rpg-setting-choice ${level === quality ? 'is-selected' : ''}" data-quality="${level}"><b>${level === 'low' ? 'Baja' : level === 'medium' ? 'Media' : level === 'high' ? 'Alta' : 'Ultra'}</b><small>${level === 'low' ? 'Ahorro de batería' : level === 'medium' ? 'Equilibrada' : level === 'high' ? 'Alto detalle' : 'Máximo detalle'}</small></button>`).join('')}
           </div>
           <p>El resto de ajustes permanece disponible durante la aventura.</p>
         </section>`

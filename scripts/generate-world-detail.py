@@ -4,6 +4,7 @@ import json
 import math
 import subprocess
 from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from PIL import Image
@@ -91,8 +92,18 @@ def material(size, name, style, seed, palette):
     dy = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 8
     inv = 127.5 / np.sqrt(dx * dx + dy * dy + 1)
     normal = np.uint8(np.clip(np.stack((127.5 + dx * inv, 127.5 + dy * inv, 127.5 + inv), axis=-1), 0, 255))
-    for kind, pixels in (("albedo", albedo), ("normal", normal)):
-        Image.fromarray(pixels).save(OUT / f"{name}-{kind}.png", compress_level=5)
+    near = gaussian_filter(height, sigma=size / 680, mode="wrap")
+    occlusion = np.clip(1 - np.maximum(0, near - height) * 2.3, 0.65, 1)
+    rough_base = {"snow": .72, "slate": .68, "granite": .77, "basalt": .79,
+                  "weave": .88, "dune": .9, "chalk": .91}.get(style, .84)
+    roughness = np.clip(rough_base + grain * .21 - mask * .28 + relief * .15, .36, 1)
+    packed = np.uint8(np.stack((occlusion, roughness, np.zeros_like(roughness)), axis=-1) * 255)
+    for kind, pixels in (("albedo", albedo), ("normal", normal), ("surface", packed)):
+        image = Image.fromarray(pixels)
+        image.save(OUT / f"{name}-{kind}.webp", lossless=True, method=4)
+        image.resize((1024, 1024), Image.Resampling.LANCZOS).save(
+            OUT / f"{name}-{kind}-mobile.webp", lossless=True, method=4)
+    print(name, flush=True)
 
 def ambience(name, seed, seconds, color, calls=False):
     rate = 44100
@@ -120,12 +131,14 @@ def ambience(name, seed, seconds, color, calls=False):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--size", type=int, default=2048)
+    p.add_argument("--size", type=int, choices=(2048, 4096), default=4096)
+    p.add_argument("--jobs", type=int, choices=range(1, 9), default=4)
     options = p.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, (style, seed, palette) in PROFILE.items():
-        material(options.size, name, style, seed, palette)
-        print(name, flush=True)
+    with ProcessPoolExecutor(max_workers=options.jobs) as pool:
+        pending = [pool.submit(material, options.size, name, *profile) for name, profile in PROFILE.items()]
+        for task in pending:
+            task.result()
     ambiences = {
         "forest": (113, 48, (180, 2100), True), "meadow": (287, 48, (80,950), True),
         "mountain": (361, 43, (80,530), False), "desert": (477, 43, (130,760), False),
@@ -134,5 +147,6 @@ if __name__ == "__main__":
     for name, settings in ambiences.items():
         ambience(name, *settings)
     (OUT / "manifest.json").write_text(json.dumps({
-        "resolution": options.size, "materials": list(PROFILE), "ambiences": list(ambiences),
+        "resolution": options.size, "mobileResolution": 1024,
+        "maps": ["albedo", "normal", "surface"], "materials": list(PROFILE), "ambiences": list(ambiences),
     }, indent=2) + "\n")

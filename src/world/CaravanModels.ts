@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import { box, cyl, mergedMesh, transform, type Part } from './Build';
 import { getDetailTexture, oakPlanks } from '../render/Materials';
@@ -22,11 +23,11 @@ function bar(from: number[], to: number[], a: number, b: number, color: number, 
 }
 
 function surface(detail: 'wood' | 'fabric' | 'fur' | 'metal') {
-  return new THREE.MeshStandardMaterial({
+  return finishSurface(new THREE.MeshStandardMaterial({
     vertexColors: true, map: detail === 'wood' ? oakPlanks() : null,
     normalMap: getDetailTexture(detail), normalScale: new THREE.Vector2(0.17, 0.17),
     roughness: detail === 'metal' ? 0.57 : 0.87, metalness: detail === 'metal' ? 0.35 : 0,
-  });
+  }), detail);
 }
 
 export function buildWagon(food: boolean, driver?: THREE.Group) {

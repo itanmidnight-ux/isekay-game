@@ -1,6 +1,9 @@
+import { finishSurface } from '../render/TextureGen';
 import { useWorldDetail } from '../render/WorldDetail';
 import { applyMasonryUV, getDetailTexture, masonryMaterial, oakPlanks, surfaceDetail } from '../render/Materials';
 import * as THREE from 'three';
+import { fireFlame } from '../world/Build';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { npcEyeOpenness } from './NpcAppearance';
 
 export type InteriorKind = 'castle' | 'shop' | 'smith' | 'guild' | 'inn' | 'temple' | 'chapel' | 'barn' | 'warehouse' | 'alchemy' | 'training' | 'house';
@@ -78,7 +81,7 @@ export class InteriorManager {
     }
     if (this.hearth) {
       this.hearthTime += dt;
-      this.hearth.intensity = 12 + Math.sin(this.hearthTime * 8.4) * 1.4 + Math.sin(this.hearthTime * 13.1) * 0.7;
+      this.hearth.intensity = 5 + Math.sin(this.hearthTime * 8.4) * 0.65 + Math.sin(this.hearthTime * 13.1) * 0.34;
     }
   }
 
@@ -152,13 +155,18 @@ export class InteriorManager {
     const linen = new THREE.MeshStandardMaterial({ color: 0xc8b797, normalMap: getDetailTexture('fabric'), roughness: 0.96 });
     const cloth = linen.clone();
     cloth.color.setHex(rustic ? 0x706149 : 0x7e4b42);
+    finishSurface(boards, 'wood');
+    finishSurface(plaster, 'stone');
+    finishSurface(linen, 'fabric');
+    finishSurface(cloth, 'fabric');
     useWorldDetail(plaster, 'plaster');
     useWorldDetail(brick, 'masonry');
     useWorldDetail(linen, 'linen');
     useWorldDetail(cloth, 'linen');
-    const iron = new THREE.MeshStandardMaterial({ color: 0x494340, metalness: 0.48, roughness: 0.64 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.7, roughness: 0.31 });
+    const iron = finishSurface(new THREE.MeshStandardMaterial({ color: 0x494340, metalness: 0.48, roughness: 0.64 }), 'metal');
+    const glass = finishSurface(new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.24, roughness: 0.31 }), 'water');
     const box = (width: number, height: number, depth: number, x: number, y: number, z: number, material: THREE.Material, parent: THREE.Object3D = this.group) => {
+      if (material instanceof THREE.MeshStandardMaterial && !material.aoMap) finishSurface(material, 'wood');
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
       if (material === boards || material === brick) applyMasonryUV(mesh.geometry);
       mesh.position.set(x, y, z);
@@ -194,7 +202,7 @@ export class InteriorManager {
     box(0.055, 0.87, 0.045, windowX, 1.64, -d + 0.18, boards);
     box(0.96, 0.055, 0.045, windowX, 1.64, -d + 0.18, boards);
     box(1.22, 0.1, 0.20, windowX, 1.15, -d + 0.18, boards);
-    const daylight = new THREE.PointLight(0xd1eaff, 9, 7, 2);
+    const daylight = new THREE.PointLight(0xd1eaff, 4, 6, 2);
     daylight.position.set(windowX, 1.77, -d + 0.46);
     this.group.add(daylight, new THREE.HemisphereLight(0xe5d8c5, 0x4c3b32, 1.28));
 
@@ -203,18 +211,30 @@ export class InteriorManager {
     for (const side of [-1, 1]) box(0.22, 0.83, 0.54, hearthX + side * 0.42, 0.56, hearthZ, brick);
     box(1.09, 0.19, 0.6, hearthX, 1.02, hearthZ, brick);
     box(0.66, 1.73, 0.24, hearthX, 1.92, -d + 0.2, brick);
-    const embers = new THREE.MeshBasicMaterial({ color: 0xff803a });
+    const embers = finishSurface(new THREE.MeshStandardMaterial({ color: 0xff803a, emissive: 0xff6319, emissiveIntensity: 1.2 }), 'stone');
     for (const offset of [-0.18, 0, 0.19]) box(0.13, 0.08, 0.24, hearthX + offset, 0.19, hearthZ, embers);
-    this.hearth = new THREE.PointLight(0xff9b57, 12, 7, 2);
+    const fire = fireFlame(0.55, 0.59);
+    fire.position.set(hearthX, 0.19, hearthZ);
+    this.group.add(fire);
+    this.hearth = new THREE.PointLight(0xff9b57, 5, 5, 2);
     this.hearth.position.set(hearthX, 0.42, hearthZ + 0.18);
     this.group.add(this.hearth);
     block(hearthX, hearthZ, 0.55, 0.35);
 
     const bedX = -w + 0.77, bedZ = -d + 1.37;
     box(1.22, 0.26, 2.06, bedX, 0.35, bedZ, boards);
-    box(1.11, 0.18, 1.98, bedX, 0.57, bedZ, linen);
-    box(0.92, 0.12, 0.38, bedX, 0.72, bedZ - 0.68, linen);
-    box(1.14, 0.066, 1.34, bedX, 0.69, bedZ + 0.24, cloth);
+    const bedding = (width: number, height: number, depth: number, radius: number,
+      y: number, offset: number, material: THREE.MeshStandardMaterial) => {
+      const mesh = new THREE.Mesh(new RoundedBoxGeometry(width, height, depth, 2, radius), material);
+      mesh.position.set(bedX, y, bedZ + offset);
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      return mesh;
+    };
+    bedding(1.11, 0.18, 1.98, 0.075, 0.57, 0, linen);
+    bedding(0.65, 0.13, 0.39, 0.062, 0.72, -0.69, linen).rotation.y = 0.09;
+    bedding(1.14, 0.066, 1.34, 0.029, 0.69, 0.24, cloth);
+    bedding(0.075, 0.19, 1.29, 0.033, 0.62, 0.24, cloth).position.x += 0.555;
     box(1.22, 0.66, 0.12, bedX, 0.67, bedZ - 0.99, boards);
     for (const x of [-0.5, 0.5]) for (const z of [-0.86, 0.86]) box(0.1, 0.33, 0.1, bedX + x, 0.17, bedZ + z, boards);
     block(bedX, bedZ, 0.61, 1.03);
@@ -240,7 +260,7 @@ export class InteriorManager {
       ? [{ x: 0, z: -3.15, hw: 0.38, hd: 0.38 }]
       : [];
     const palette = this.palette(visit.kind);
-    const mat = (color: number, roughness = 0.82) => new THREE.MeshStandardMaterial({ color, roughness });
+    const mat = (color: number, roughness = 0.82) => finishSurface(new THREE.MeshStandardMaterial({ color, roughness }), 'wood');
     const floorMat = masonryMaterial(palette.floor), wallMat = masonryMaterial(palette.wall), trimMat = mat(palette.trim);
     for (const material of [floorMat, wallMat]) material.polygonOffset = false;
     const floor = new THREE.Mesh(new THREE.BoxGeometry(18, 0.24, 14), floorMat);
@@ -292,12 +312,13 @@ export class InteriorManager {
     door.position.set(-1.96, 0, 6.72);
     const leaf = new THREE.Mesh(new THREE.BoxGeometry(3.88, 4.1, 0.14), new THREE.MeshStandardMaterial({ color: doorColor, roughness: 0.76, metalness: 0.06 }));
     leaf.position.set(1.94, 2.05, 0); leaf.castShadow = true; leaf.receiveShadow = true; door.add(leaf);
-    const insetMaterial = new THREE.MeshStandardMaterial({ color: 0x34251e, roughness: 0.88 });
+    finishSurface(leaf.material, 'wood');
+    const insetMaterial = finishSurface(new THREE.MeshStandardMaterial({ color: 0x34251e, roughness: 0.88 }), 'wood');
     for (const y of [1.05, 3.05]) {
       const inset = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.45, 0.055), insetMaterial);
       inset.position.set(1.94, y, 0.08); door.add(inset);
     }
-    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd5ad5d, metalness: 0.76, roughness: 0.3 }));
+    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), finishSurface(new THREE.MeshStandardMaterial({ color: 0xd5ad5d, metalness: 0.76, roughness: 0.3 }), 'metal'));
     handle.position.set(3.55, 2.0, 0.13); door.add(handle);
     this.group.add(door);
     this.exitDoor = door;
@@ -308,6 +329,10 @@ export class InteriorManager {
     const darkWood = new THREE.MeshStandardMaterial({ color: 0x34251e, roughness: 0.92 });
     const brass = new THREE.MeshStandardMaterial({ color: 0xb18a4b, metalness: 0.68, roughness: 0.36 });
     const paper = new THREE.MeshStandardMaterial({ color: 0xe1cba0, roughness: 0.96 });
+    finishSurface(wood, 'wood');
+    finishSurface(darkWood, 'wood');
+    finishSurface(brass, 'metal');
+    finishSurface(paper, 'fabric');
     const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, material = wood) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
       mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; this.group.add(mesh); return mesh;
@@ -337,10 +362,11 @@ export class InteriorManager {
       this.features.push({ id: 'anvil', label: 'Usar el yunque · Encargar equipo', x: 5.7, z: -3.4 });
       addBox(2.2, 1.6, 1.5, -5.7, 0.8, -4.6, darkWood);
       block(-5.7, -4.6, 1.2, 0.9);
-      addBox(1.7, 0.65, 1.15, -5.7, 1.8, -4.6, new THREE.MeshStandardMaterial({ color: 0x3f3333, roughness: 0.56, metalness: 0.3 }));
+      addBox(1.7, 0.65, 1.15, -5.7, 1.8, -4.6, finishSurface(new THREE.MeshStandardMaterial({ color: 0x3f3333, roughness: 0.56, metalness: 0.3 }), 'metal'));
       addBox(0.6, 0.45, 0.85, -5.7, 2.35, -4.6, brass);
-      const fire = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff6929 }));
-      fire.position.set(-5.7, 2.3, -4.6); this.group.add(fire);
+      const fire = fireFlame(0.5, 0.39);
+      fire.position.set(-5.7, 2.14, -4.15);
+      this.group.add(fire);
       addBox(1.1, 0.58, 0.8, 5.7, 0.52, -4.7, brass);
       block(5.7, -4.7, 0.8, 0.55);
       addBox(1.6, 0.28, 1.0, 5.7, 0.95, -4.7, brass);
@@ -359,7 +385,7 @@ export class InteriorManager {
           addBox(1.7, 0.13, 0.68, x, y, -4.45, shelfMaterial);
           for (let i = -1; i <= 1; i++) {
             if (kind === 'alchemy') {
-              const jar = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 8), new THREE.MeshStandardMaterial({ color: [0x49a778, 0x5794d1, 0xb04b78][(i + 1) % 3], roughness: 0.22, metalness: 0.08, transparent: true, opacity: 0.86 }));
+              const jar = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 8), finishSurface(new THREE.MeshStandardMaterial({ color: [0x49a778, 0x5794d1, 0xb04b78][(i + 1) % 3], roughness: 0.22, metalness: 0.08, transparent: true, opacity: 0.86 }), 'water'));
               jar.position.set(x + i * 0.42, y + 0.34, -4.38); this.group.add(jar);
               addCylinder(0.12, 0.16, x + i * 0.42, y + 0.56, -4.38, brass);
             } else addBox(0.48, 0.54, 0.42, x + i * 0.43, y + 0.33, -4.38, i === 0 ? brass : wood);
@@ -410,7 +436,7 @@ export class InteriorManager {
         }
       }
       for (const [x, z] of [[-6.7, -5.2], [-5.5, -5.2], [-6.7, -4.0], [-5.5, -4.0]] as const) {
-        const hay = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 0.8), new THREE.MeshStandardMaterial({ color: 0xb99a4c, roughness: 1 }));
+        const hay = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 0.8), finishSurface(new THREE.MeshStandardMaterial({ color: 0xb99a4c, roughness: 1 }), 'fabric'));
         hay.position.set(x, 0.36, z); hay.rotation.y = (x + z) * 0.03; hay.castShadow = true; this.group.add(hay);
         block(x, z, 0.48, 0.42);
       }
@@ -454,7 +480,7 @@ export class InteriorManager {
 
   private buildClerk(outfit: number) {
     const person = new THREE.Group(); person.position.set(0, 0, -3.15);
-    const material = (color: number, roughness = 0.78) => new THREE.MeshStandardMaterial({ color, roughness });
+    const material = (color: number, roughness = 0.78) => finishSurface(new THREE.MeshStandardMaterial({ color, roughness }), 'wood');
     const skin = material(0xe7b895), hair = material(0x493348), clothes = material(outfit), eye = material(0x398fbb, 0.35);
     const add = (geometry: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => {
       const mesh = new THREE.Mesh(geometry, mat); mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); mesh.castShadow = true; person.add(mesh);
@@ -476,7 +502,12 @@ export class InteriorManager {
     ctx.fillStyle = '#fff0d3'; ctx.font = 'bold 30px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(text.replace('\n', ' · ').slice(0, 32), 256, 64);
     const texture = new THREE.CanvasTexture(canvas);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshBasicMaterial({ map: texture }));
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const material = finishSurface(new THREE.MeshStandardMaterial({
+      map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.84,
+    }), 'wood');
+    material.addEventListener('dispose', () => texture.dispose());
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), material);
     sign.rotation.y = Math.PI; return sign;
   }
 

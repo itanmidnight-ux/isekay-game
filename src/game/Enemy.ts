@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import { enemyAppearance } from './EnemyAppearance';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -11,10 +12,10 @@ import { EntityComponent, gameplayEntityStore } from '../core/ECS';
 import { enemyAttackWindup, enemyTelegraphRadius } from '../systems/EnemyAttacks';
 
 const TELEGRAPH_GEOMETRY = new THREE.RingGeometry(0.84, 1, 36);
-const TELEGRAPH_MATERIAL = new THREE.MeshBasicMaterial({
+const TELEGRAPH_MATERIAL = finishSurface(new THREE.MeshStandardMaterial({
   color: 0xff4b35, transparent: true, opacity: 0.28, side: THREE.DoubleSide,
-  depthWrite: false, toneMapped: false,
-});
+  depthWrite: false, emissive: 0xff4b35, emissiveIntensity: 1.2,
+}), 'stone');
 
 function enemyVisualAsset(def: EnemyDef): GLBAssetConfig | undefined {
   const asset = creatureAssetForEnemyId(def.id);
@@ -37,7 +38,8 @@ export interface EnemyRuntime {
   timer: number;
   velocity: THREE.Vector3;
   attackHit: boolean;
-  attackLunged: boolean;
+  attackLungeDistance: number;
+  attackLungeApplied: number;
   phase: number;
   /** Current health-driven boss phase (zero-based). */
   bossPhase: number;
@@ -156,7 +158,7 @@ function wingGeometry(width: number, height: number): THREE.BufferGeometry {
 export class Enemy {
   readonly runtime: EnemyRuntime;
   private bodyMaterial: THREE.MeshStandardMaterial;
-  private eyeMaterial: THREE.MeshToonMaterial;
+  private eyeMaterial: THREE.MeshStandardMaterial;
   private aura?: THREE.Sprite;
   private attackTelegraph?: THREE.Mesh;
   private bossPhase = 0;
@@ -271,12 +273,13 @@ export class Enemy {
       emissive: 0x000000,
       emissiveIntensity: 0,
     });
-    this.eyeMaterial = new THREE.MeshToonMaterial({
+    finishSurface(this.bodyMaterial, def.body === 'beast' ? 'fur' : def.body === 'dragon' ? 'scales' : 'leather');
+    this.eyeMaterial = finishSurface(new THREE.MeshStandardMaterial({
       color: def.accent,
       emissive: def.accent,
       emissiveIntensity: 2.4,
-      gradientMap: toonGradient(),
-    });
+      roughness: 0.32,
+    }), 'skin');
     if (def.body === 'spirit' || def.body === 'slime') {
       this.bodyMaterial.transparent = true;
       this.bodyMaterial.opacity = def.body === 'spirit' ? 0.76 : 0.88;
@@ -349,7 +352,7 @@ export class Enemy {
     gameplayEntityStore.setAIState(entityId, 'idle');
     const runtime = {
       entityId, def, group, hp: def.hp, maxHp: def.hp, state: 'idle', timer: Math.random() * 2,
-      velocity: new THREE.Vector3(), attackHit: false, attackLunged: false, phase: Math.random() * 6, bossPhase: 0,
+      velocity: new THREE.Vector3(), attackHit: false, attackLungeDistance: 0, attackLungeApplied: 0, phase: Math.random() * 6, bossPhase: 0,
       home: position.clone(), healthBar, visual: rig.visual, body: rig.body, head: rig.head,
       leftArm: rig.leftArm, rightArm: rig.rightArm, leftLeg: rig.leftLeg, rightLeg: rig.rightLeg,
       windupDuration: enemyAttackWindup(def), attackDuration: 0.22, targeted: false, exposedTimer: 0,
@@ -1039,7 +1042,7 @@ export class Enemy {
       }
     } else if (r.state === 'attack') {
       const p = clamp(1 - r.timer / Math.max(0.01, r.attackDuration), 0, 1);
-      const strike = p < 0.38 ? smoothstep(p / 0.38) : 1 - smoothstep((p - 0.38) / 0.62);
+      const strike = p < 0.45 ? smoothstep(p / 0.45) : 1 - smoothstep((p - 0.45) / 0.55);
       r.rightArm.rotation.x = lerp(-2.2, -0.18, strike);
       r.rightArm.rotation.z = lerp(-0.55, 0.42, strike);
       r.leftArm.rotation.x = lerp(-1.35, -0.45, strike);

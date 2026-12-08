@@ -28,3 +28,53 @@ Git history is unavailable in this checkout, so no repository-specific commit fo
 ## Security & Configuration
 
 Do not commit secrets, personal save data, or generated APKs/build output. Keep dependencies reproducible through `package-lock.json`; review third-party assets and their licenses before adding them.
+
+## Inventario de calidad y estado
+
+Inventario individual: [docs/quality-inventory.tsv](docs/quality-inventory.tsv). Incluye IDs de catálogo,
+instancias de edificios, archivos exportados y sitios generadores con referencia fuente. El código
+procedural crea instancias repetibles a partir de esos generadores. Estados de entrada:
+2.848 registros (834 primitivos, 86 planos, 1.928 básicos, 0 detallados verificados).
+Los recuentos de sitios estáticos incluyen piezas de construcción de mallas fusionadas. Por sí
+solos no equivalen a recuentos de mallas finales en pantalla.
+
+| Familia de trabajo | Estado de entrada |
+| --- | --- |
+| Terreno, ríos, puentes, carreteras, agua, estaciones y biomas | básico |
+| Casas, interiores, puertas, castillos, mercados, mazmorras y caminos | básico, con piezas primitivas |
+| Vigas, tejas, cristales, chimeneas, antorchas, mobiliario y menaje | primitivo/básico |
+| Árboles, hierba, flores, arbustos, cactus, rocas, hongos y flora | primitivo/básico |
+| Carros, caballos, ruedas, arneses, mercancía y conductores | básico, con piezas primitivas |
+| Jugador, NPC, fauna, enemigos, slimes, equipo y animaciones | básico, con piezas primitivas |
+| Brazos, guantes, armas, escudos y magias de primera persona | básico, con piezas primitivas |
+| Materiales, mapas, shaders, luz, cielo, reflejos, clima y sombras | plano/básico |
+| Impactos, gotas, partículas, fuego, loot, hit feedback y efectos | primitivo/básico |
+| Menús, HUD, mapa, diálogo, iconos, botones, accesibilidad y háptica | básico |
+| Pasos, ambiente, música, reverb y efectos de audio | básico |
+
+Fecha de esta línea base: 2026-12-08. APK candidato 1.17: 254,87 MB decimales.
+Rango final confirmado: 750–1024 MB. Límites: texturas 850 MB, audio 80 MB,
+modelos/animaciones 90 MB, shaders/datos 40 MB, código 40 MB, margen 64 MB.
+Objetivo de rendimiento: al menos 30 FPS en Android de gama media. Medición física pendiente.
+El usuario autorizó continuar sin pausas. Cada tarea actualiza su estado tras las verificaciones.
+
+Medición base en Aldoria, Chromium/llvmpipe: 2,41 FPS de muestra, 884 draw calls,
+478 mallas visibles, 87 primitivas directas y 478 usos de material incompletos.
+APK 1.17 rechazado por presupuesto: 247,33 MB de texturas y 254,87 MB totales.
+El pedido posterior abre nueve fases sin pausas, con objetivo de 60 FPS en Android Medio
+y PC Ultra. Las mediciones de referencia no son resultados del hardware objetivo.
+
+Fase 1: cielo y estrellas, reflejos PMREM temporizados, agua con profundidad del lecho
+y composición HDR con SSAO, bloom y salida ACES. Verificación del lago al atardecer sin
+errores WebGL. Three 0.187 retiró PCFSoft; el pase usa PCF de hardware.
+Aldoria Alto, llvmpipe: 2,71 FPS, 1.405 draw calls incluyendo postprocesado, 87 primitivas
+directas y 486 usos de material incompletos. No certifica el objetivo de 60 FPS.
+
+Fase 2 parcial: mapas coherentes de albedo, normal, rugosidad y AO en materiales tratados;
+terreno de cuatro capas y humedad. Validadores y captura WebGL en verde.
+Auditoría Aldoria Alto: 2,86 FPS en llvmpipe, 1.409 llamadas, 87 primitivas y 82 usos
+de material incompletos. El criterio global de la fase sigue abierto.
+
+Fase 2: 15 centros regionales muestreados sin fallos PBR de superficie; el cielo usa shader.
+APK compacto 1.23 firmado: 312,00 MB. Mapas Ultra Android a 2048 px verificados; edición completa 1.22: 790,24 MB.
+Avance parcial: HUD y pausa con iconos, embestidas progresivas y araña 3D articulada. Aldoria Medio: 973 llamadas en llvmpipe; Android físico pendiente.

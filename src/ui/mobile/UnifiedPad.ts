@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { el } from './dom';
+import { mobileIcon } from './icons';
 import type { MobileSkillSlot } from './types';
 
 export interface UnifiedPadOptions {
@@ -74,9 +75,9 @@ export class UnifiedPad {
     const { centerX, centerY, skillRadius } = UNIFIED_PAD_LAYOUT;
 
     // Botón de ATAQUE PRINCIPAL (centro, grande)
-    this.attackBtn = this.createButton('attack', '⚔', 'Atacar', centerX, centerY, true, () => this.opts.onAttack());
+    this.attackBtn = this.createButton('attack', 'Atacar', centerX, centerY, true, () => this.opts.onAttack());
     this.root.appendChild(this.attackBtn);
-    this.root.appendChild(this.createButton('heavy', '✦', 'Fuerte', ...UNIFIED_PAD_LAYOUT.action.heavy, false, this.opts.onHeavy));
+    this.root.appendChild(this.createButton('heavy', 'Fuerte', ...UNIFIED_PAD_LAYOUT.action.heavy, false, this.opts.onHeavy));
 
     // 4 ranuras de HABILIDADES alrededor del ataque (posición 1-4)
     for (let i = 0; i < 4; i++) {
@@ -90,20 +91,20 @@ export class UnifiedPad {
 
     // Botones de ACCIÓN en posiciones cardinales externas
     // Interactuar solo aparece cuando existe un objetivo cercano.
-    this.interactBtn = this.createButton('interact', '✋', 'Interactuar', ...UNIFIED_PAD_LAYOUT.action.interact, false, () => this.opts.onInteract());
+    this.interactBtn = this.createButton('interact', 'Interactuar', ...UNIFIED_PAD_LAYOUT.action.interact, false, () => this.opts.onInteract());
     this.interactBtn.style.display = 'none'; // Solo visible cuando hay interacción
     this.root.appendChild(this.interactBtn);
 
     // Bloquear (izquierda - hold)
-    const blockBtn = this.createButton('block', '🛡', 'Bloquear', ...UNIFIED_PAD_LAYOUT.action.block, false, (hold) => this.opts.onBlock(hold), true);
+    const blockBtn = this.createButton('block', 'Bloquear', ...UNIFIED_PAD_LAYOUT.action.block, false, (hold) => this.opts.onBlock(hold), true);
     this.root.appendChild(blockBtn);
 
     // Esquivar (abajo)
-    const dodgeBtn = this.createButton('dodge', '💨', 'Esquivar', ...UNIFIED_PAD_LAYOUT.action.dodge, false, () => this.opts.onDodge());
+    const dodgeBtn = this.createButton('dodge', 'Esquivar', ...UNIFIED_PAD_LAYOUT.action.dodge, false, () => this.opts.onDodge());
     this.root.appendChild(dodgeBtn);
 
     // Saltar (derecha)
-    const jumpBtn = this.createButton('jump', '⤴', 'Saltar', ...UNIFIED_PAD_LAYOUT.action.jump, false, () => this.opts.onJump());
+    const jumpBtn = this.createButton('jump', 'Saltar', ...UNIFIED_PAD_LAYOUT.action.jump, false, () => this.opts.onJump());
     this.root.appendChild(jumpBtn);
 
     // Aplicar habilidades si existen
@@ -112,7 +113,6 @@ export class UnifiedPad {
 
   private createButton(
     id: string,
-    icon: string,
     label: string,
     cx: number,
     cy: number,
@@ -125,7 +125,7 @@ export class UnifiedPad {
     const btn = el('button', {
       class: `mui-upad-btn${primary ? ' primary' : ''}${hold ? ' hold' : ''}`,
       type: 'button',
-      attrs: { 'data-upad-id': id },
+      attrs: { 'data-upad-id': id, title: label },
       style: {
         left: (cx - size / 2) + 'px',
         top: (cy - size / 2) + 'px',
@@ -135,8 +135,7 @@ export class UnifiedPad {
       },
       aria: { label, pressed: 'false' },
     }, [
-      el('span', { text: icon, attrs: { 'aria-hidden': 'true' } }),
-      el('small', { text: primary ? '' : label, style: { display: primary ? 'none' : 'block', fontSize: '0.5em', marginTop: '2px' } }),
+      mobileIcon(id),
     ]);
 
     btn.addEventListener('pointerdown', (ev) => this.onDown(id, btn, ev, onAction, hold));
@@ -299,10 +298,12 @@ export class UnifiedPad {
   setInteractVisible(visible: boolean, label?: string) {
     if (this.interactBtn) {
       this.interactBtn.style.display = visible ? '' : 'none';
-      if (visible && label) {
-        const small = this.interactBtn.querySelector('small');
-        if (small) small.textContent = label;
-        this.interactBtn.setAttribute('aria-label', label);
+      const name = label || 'Interactuar';
+      if (visible && this.interactBtn.getAttribute('aria-label') !== name) {
+        const icon = /^Hablar/.test(name) ? 'talk' : /puerta|^Entrar|^Salir/.test(name) ? 'door' : 'interact';
+        this.interactBtn.replaceChildren(mobileIcon(icon));
+        this.interactBtn.setAttribute('aria-label', name);
+        this.interactBtn.title = name;
       }
     }
   }

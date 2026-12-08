@@ -1,3 +1,4 @@
+import { finishSurface, generateSurfaceMaps } from '../src/render/TextureGen.ts';
 import { CARAVAN_ROUTES } from '../src/data/caravanRoutes.ts';
 import { Caravans, caravanPath, caravanSample } from '../src/game/Caravans.ts';
 import { sweepMovement } from '../src/core/SweptMovement.ts';
@@ -12,7 +13,7 @@ import { ForgeOrderSystem } from '../src/systems/ForgeOrders.ts';
 import { ITEMS, RECIPES } from '../src/data/items.ts';
 import { GAME_VERSION } from '../src/data/types.ts';
 import { SurvivalSystem } from '../src/systems/Survival.ts';
-import { dungeonFloorBlueprint, dungeonFloorTheme } from '../src/game/Dungeon.ts';
+import { DungeonRoom, dungeonFloorBlueprint, dungeonFloorTheme } from '../src/game/Dungeon.ts';
 import { dungeonEncounterLevel, dungeonFloorLevelRange, scaleDungeonRewards } from '../src/systems/DungeonProgression.ts';
 import { DUNGEONS } from '../src/data/dungeons.ts';
 import { regionAt } from '../src/data/regions.ts';
@@ -25,7 +26,7 @@ import { villageReconstructionChoice } from '../src/systems/VillageReconstructio
 import { enemyCanSeeByFacing, isSceneObjectVisible, nearestVisibleEnemyTarget } from '../src/game/EnemyTargeting.ts';
 import { acceptsTouchRelease, responsivePadScale, UNIFIED_PAD_LAYOUT } from '../src/ui/mobile/UnifiedPad.ts';
 import { enemyAttackImpact, enemyAttackStyle, enemyAttackWindup, enemyBossPhase, enemyImpactRange, enemyTelegraphRadius } from '../src/systems/EnemyAttacks.ts';
-import { doorPromptState } from '../src/game/DoorSystem.ts';
+import { createDoorFromBuilding, doorPromptState } from '../src/game/DoorSystem.ts';
 import { dateAvailableToday, romanceStage, RomanceSystem } from '../src/systems/Romance.ts';
 import { locomotionProfile, terrainSpeedMultiplier } from '../src/systems/Locomotion.ts';
 import { npcRoutineWorldPoints } from '../src/game/NpcLocation.ts';
@@ -66,7 +67,7 @@ import { getDetailTexture } from '../src/render/Materials.ts';
 import { creatureAssetForEnemyId, raceAssetForNpc } from '../src/loaders/CreatureAssets.ts';
 import { disposeTintedGLBMaterials, tintGLBModel } from '../src/loaders/GLBLoader.ts';
 import * as THREE from 'three';
-import { dungeonEntrance, pineTree, broadTree, riverSegment, waterPlane } from '../src/world/Build.ts';
+import { bridgeGroup, dungeonEntrance, house, pineTree, broadTree, riverSegment, waterPlane } from '../src/world/Build.ts';
 import { advanceWorldClock, REAL_SECONDS_PER_GAME_HOUR, solarLightState, weatherAt } from '../src/game/Atmosphere.ts';
 import { ENEMY_GLB_REGISTRY } from '../src/loaders/EnemyGLBRegistry.ts';
 import { access } from 'node:fs/promises';
@@ -180,7 +181,7 @@ loop.advance(1 / 120);
 assert.equal(fixedSteps.length, 1);
 loop.advance(1);
 assert.equal(fixedSteps.length, 6);
-assert.ok(renderedFrames.at(-1).frame <= 0.25);
+assert.equal(renderedFrames.at(-1).frame, 1, "renderer receives real time while fixed updates remain capped");
 assert.ok(renderedFrames.at(-1).alpha >= 0 && renderedFrames.at(-1).alpha < 1);
 assert.deepEqual(Array.from({ length: 5 }, (_, floor) => dungeonFloorTheme('dark', floor)), ['dark', 'fire', 'ruin', 'ice', 'cave']);
 assert.equal(dungeonFloorTheme('dark', 3), dungeonFloorTheme('dark', 3));
@@ -193,6 +194,7 @@ assert.equal(worldSectorQueue(0, 0, 1, 120, new Set(['0_0'])).some(sector => sec
 assert.deepEqual(worldQualityProfile('low'), { loadedRadius: 1, sectorSize: 160 });
 assert.deepEqual(worldQualityProfile('medium'), { loadedRadius: 2, sectorSize: 120 });
 assert.deepEqual(worldQualityProfile('high'), { loadedRadius: 3, sectorSize: 120 });
+assert.deepEqual(worldQualityProfile('ultra'), { loadedRadius: 4, sectorSize: 120 });
 assert.ok(streamQueue.findIndex(sector => sector.id === '1_0')
   < streamQueue.findIndex(sector => sector.id === '-1_0'));
 grid.insert({ id: 'wide', x: -32, z: -16, hw: 10, hd: 4 });
@@ -344,6 +346,40 @@ assert.ok(stepDoorProgress(0, 1, 1 / 60) > 0);
 assert.equal(stepDoorProgress(0.94, 1, 1), 1);
 assert.equal(exitDoorBlocks(0, 6.25, 0.35, false), true);
 assert.equal(exitDoorBlocks(0, 6.25, 0.35, true), false);
+function assertPbrMeshes(group, label) {
+  let count = 0;
+  group.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    count++;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      assert.ok(material instanceof THREE.MeshStandardMaterial && material.map && material.normalMap &&
+        material.roughnessMap && material.aoMap, `${label}: ${material.type} / ${object.geometry.type}`);
+    }
+  });
+  assert.ok(count > 0, `${label} renders meshes`);
+}
+
+for (const style of ['wood', 'stone', 'rope']) assertPbrMeshes(bridgeGroup(16, 4, style), style);
+for (const doorSide of [-2, -1, 1, 2]) {
+  const building = house(7, 6, 4, 0xbd9a77, 0x52473b, { doorSide });
+  assertPbrMeshes(building.group, `house facade ${doorSide}`);
+  assert.equal(building.colliders.length, 3);
+  for (const prop of building.colliders.slice(1)) {
+    const front = Math.abs(doorSide) === 1 ? prop.x : prop.z;
+    const lateral = Math.abs(doorSide) === 1 ? prop.z : prop.x;
+    assert.ok(Math.sign(doorSide) * front > (Math.abs(doorSide) === 1 ? 3.5 : 3));
+    assert.ok(Math.abs(lateral) > 1);
+  }
+}
+assertPbrMeshes(createDoorFromBuilding('test', new THREE.Vector3(), 0).doorMesh, 'fallback door');
+const dungeonMaterialScene = new THREE.Scene();
+for (const definition of Object.values(DUNGEONS)) {
+  const room = new DungeonRoom(dungeonMaterialScene, definition, 0);
+  room.setPortalOpen(true);
+  assertPbrMeshes(room.group, definition.id);
+  room.dispose(dungeonMaterialScene);
+}
 const interiorScene = new THREE.Scene();
 const interiorManager = new InteriorManager(interiorScene);
 for (const [index, kind] of [...new Set(['castle', 'shop', 'smith', 'guild', 'inn', 'temple', 'chapel', 'barn', 'warehouse', 'alchemy', 'training', 'house'])].entries()) {
@@ -354,6 +390,7 @@ for (const [index, kind] of [...new Set(['castle', 'shop', 'smith', 'guild', 'in
   interiorManager.enter(visit, player);
   assert.equal(interiorManager.current?.buildingId, visit.buildingId);
   assert.equal(interiorManager.group.visible, true);
+  assertPbrMeshes(interiorManager.group, kind);
   assert.equal(interiorManager.collide(player.position.x, player.position.z, 0.35), false, `${kind} spawn must be walkable`);
   if (kind === 'house') assert.equal(interiorManager.collide(0, interiorManager.exitPosition.z, 0.32), true);
   interiorManager.openExitDoor();
@@ -369,7 +406,8 @@ for (const [index, kind] of [...new Set(['castle', 'shop', 'smith', 'guild', 'in
 const river = riverSegment(-20, 10, 30, 40, 50, 12, 0x335577);
 river.geometry.computeBoundingBox();
 assert.ok(river.geometry.boundingBox.getCenter(new THREE.Vector3()).distanceTo(new THREE.Vector3(-5, 0, 30)) < 1e-5);
-assert.equal(river.geometry.index.count, 6, 'a water reach uses two triangles');
+assert.equal(river.geometry.index.count, 144, 'a 50 m water reach samples depth at a bounded mesh density');
+assert.equal(river.geometry.getAttribute('waterDepth').count, river.geometry.getAttribute('position').count);
 const lake = waterPlane(40, 0x335577);
 assert.equal(lake.material, river.material, 'water shares materials by color');
 assert.ok(lake.geometry instanceof THREE.CircleGeometry, 'lake follows its circular shoreline');
@@ -401,6 +439,10 @@ assert.ok(Array.from(firstWagon.lines.array).every(Number.isFinite), 'harness fo
 assert.equal(terrainSpeedMultiplier('grass', 0, false), 1);
 assert.ok(terrainSpeedMultiplier('mud', 0.2, true) < terrainSpeedMultiplier('mud', 0.2, false));
 assert.ok(terrainSpeedMultiplier('water', 0, false) < terrainSpeedMultiplier('snow', 0, false));
+const testPbr = finishSurface(new THREE.MeshStandardMaterial(), 'wood');
+assert.ok(testPbr.map && testPbr.normalMap && testPbr.roughnessMap && testPbr.aoMap);
+assert.equal(testPbr.map.colorSpace, THREE.SRGBColorSpace);
+assert.ok(new Set(generateSurfaceMaps('stone', 32).packed).size > 10);
 const aldoriaTowns = POIS.filter(poi => poi.region === 'aldoria' && poi.kind === 'town');
 assert.equal(aldoriaTowns.length, 24);
 assert.equal(aldoriaTowns.filter(poi => Town.specById(poi.id === 'aldoria_capital' ? 'aldoria' : poi.id)?.walled).length, 4);
@@ -417,9 +459,14 @@ let generatedTownDoorCount = 0;
 let townUsesTexturedPbr = false;
 for (const townSpec of Town.specs()) {
   const { instance, group } = Town.build(townSpec, () => 0);
+  assertPbrMeshes(group, townSpec.id);
   assert.equal(instance.gates.length, townSpec.walled ? 4 : 0);
   assert.equal(instance.colliders.filter(collider => collider.gateId !== undefined).length, instance.gates.length);
-  if (townSpec.id === 'aldoria') assert.ok(instance.anchors.has('bakery'));
+  if (townSpec.id === 'aldoria') {
+    assert.ok(instance.anchors.has('bakery'));
+    assert.ok(group.children.some(mesh => mesh.name === 'house-shell-batch' && mesh.castShadow));
+    assert.ok(group.children.some(mesh => mesh.name === 'house-glass-batch' && !mesh.castShadow));
+  }
   for (const building of instance.buildings) {
     generatedTownDoorCount++;
     assert.ok(!registeredBuildingIds.has(building.id), `town door id ${building.id} must be globally unique`);
@@ -427,6 +474,9 @@ for (const townSpec of Town.specs()) {
     assert.ok(Number.isFinite(building.door.x) && Number.isFinite(building.door.y) && Number.isFinite(building.door.z), `${building.id} must have a valid door position`);
     assert.ok(resolveInteriorKind(building.kind), `${building.id} must resolve to an interior`);
     if (building.doorMesh instanceof DoorPanel) {
+      if (building.kind === 'house') {
+        assert.ok(building.doorMesh.parent === building.visualRoot, `${building.id}: the door remains attached to its own house`);
+      }
       const leafPivots = building.doorMesh.children;
       const closedPositions = leafPivots.map(pivot => pivot.position.toArray());
       building.doorMesh.setAngle(Math.PI / 2);

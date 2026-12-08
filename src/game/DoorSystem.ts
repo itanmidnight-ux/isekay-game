@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import type { Input } from '../core/Input';
 import { bus } from '../core/Bus';
@@ -347,7 +348,7 @@ export function createDoorFromBuilding(
   // Door panel
   const panel = new THREE.Mesh(
     new THREE.BoxGeometry(doorWidth, doorHeight, doorThick),
-    new THREE.MeshStandardMaterial({ color: woodColor, roughness: 0.7, metalness: 0.1, normalMap: null })
+    finishSurface(new THREE.MeshStandardMaterial({ color: woodColor, roughness: 0.7, metalness: 0.1, normalMap: null }), 'wood')
   );
   panel.position.set(hingedSide === 'left' ? doorWidth / 2 : -doorWidth / 2, doorHeight / 2, 0);
   panel.castShadow = true;
@@ -358,7 +359,7 @@ export function createDoorFromBuilding(
   for (const y of [0.45, 1.3, 2.15]) {
     const hinge = new THREE.Mesh(
       new THREE.CylinderGeometry(0.08, 0.08, 0.18, 8),
-      new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8 })
+      finishSurface(new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8 }), 'wood')
     );
     hinge.position.set(0, y, doorThick / 2 + 0.06);
     doorGroup.add(hinge);
@@ -367,7 +368,7 @@ export function createDoorFromBuilding(
   // Handle
   const handle = new THREE.Mesh(
     new THREE.TorusGeometry(0.18, 0.035, 6, 12),
-    new THREE.MeshStandardMaterial({ color: 0xc08a4a, roughness: 0.2, metalness: 0.9 })
+    finishSurface(new THREE.MeshStandardMaterial({ color: 0xc08a4a, roughness: 0.2, metalness: 0.9 }), 'metal')
   );
   handle.position.set(hingedSide === 'left' ? 1.2 : -1.2, 1.2, doorThick / 2 + 0.08);
   doorGroup.add(handle);
@@ -375,7 +376,7 @@ export function createDoorFromBuilding(
   // Lock plate
   const lockPlate = new THREE.Mesh(
     new THREE.BoxGeometry(0.25, 0.35, 0.08),
-    new THREE.MeshStandardMaterial({ color: metalColor, roughness: 0.3, metalness: 0.8 })
+    finishSurface(new THREE.MeshStandardMaterial({ color: metalColor, roughness: 0.3, metalness: 0.8 }), 'metal')
   );
   lockPlate.position.set(hingedSide === 'left' ? 1.2 : -1.2, 1.0, doorThick / 2 + 0.05);
   doorGroup.add(lockPlate);

@@ -1,10 +1,11 @@
 export interface SectorRequest { sx: number; sz: number; id: string; dist: number; }
 
-export type WorldQuality = 'low' | 'medium' | 'high';
+export type WorldQuality = 'low' | 'medium' | 'high' | 'ultra';
 
 export function worldQualityProfile(quality: WorldQuality) {
   if (quality === 'low') return { loadedRadius: 1, sectorSize: 160 } as const;
   if (quality === 'medium') return { loadedRadius: 2, sectorSize: 120 } as const;
+  if (quality === 'ultra') return { loadedRadius: 4, sectorSize: 120 } as const;
   return { loadedRadius: 3, sectorSize: 120 } as const;
 }
 

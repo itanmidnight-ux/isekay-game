@@ -50,6 +50,13 @@ for (const asset of assets) {
   if (asset.maxAnimations) {
     assert.deepEqual(gltf.animations.map(clip => clip.name).sort(), [...asset.maxAnimations].sort(), `${asset.name} animation set changed`);
     assert.ok(gltf.animations.every(clip => clip.tracks.length > 0), `${asset.name} has a clip with no animation tracks`);
+    if (asset.name === 'cave spider') {
+      const bite = gltf.animations.find(clip => clip.name === 'Attack');
+      for (const joint of ['ArmL', 'ArmR', 'Head']) {
+        assert.ok(bite.tracks.some(track => track.name === `${joint}.quaternion` && track.times.length === 5),
+          `cave spider must articulate ${joint} from windup through recovery`);
+      }
+    }
     const walk = gltf.animations.find(clip => clip.name === 'Walk');
     const animatedPivots = walk.tracks.map(track => gltf.scene.getObjectByName(track.name.split('.')[0])).filter(Boolean);
     assert.ok(animatedPivots.length > 0, `${asset.name} is missing an animated gameplay pivot`);
