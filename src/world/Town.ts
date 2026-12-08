@@ -1,5 +1,6 @@
 import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   house, tower, wallSegment, marketStall, lamp, fountain, shrine, tent, campfire, bridge,
   castle, windmill, watermill, chapel, barn, trainingHall, type CastleStyle,
@@ -962,6 +963,38 @@ export class Town {
       const roads = mergedMesh(roadParts, masonryMaterial(0xffffff, true));
       applyMasonryUV(roads.geometry);
       group.add(roads);
+    }
+
+    const houseBatches = new Map<string, THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]>();
+    for (const building of buildings) {
+      if (building.kind !== 'house' || !building.visualRoot) continue;
+      const root = building.visualRoot;
+      root.updateMatrix();
+      for (const child of root.children) {
+        if (!(child instanceof THREE.Mesh) || !['house-shell', 'house-glass', 'house-glass-unlit'].includes(child.name)) continue;
+        const key = `${Math.floor(building.pos.x / 32)}:${Math.floor(building.pos.z / 32)}:${child.name}`;
+        const batch = houseBatches.get(key) ?? [];
+        batch.push(child);
+        houseBatches.set(key, batch);
+      }
+    }
+    for (const batch of houseBatches.values()) {
+      if (batch.length < 2) continue;
+      const baked = batch.map(mesh => mesh.geometry.clone().applyMatrix4(mesh.parent!.matrix));
+      const geometry = mergeGeometries(baked);
+      for (const entry of baked) entry.dispose();
+      if (!geometry) continue;
+      const first = batch[0];
+      const combined = new THREE.Mesh(geometry, first.material);
+      combined.name = first.name + '-batch';
+      combined.castShadow = first.castShadow;
+      combined.receiveShadow = first.receiveShadow;
+      group.add(combined);
+      for (const mesh of batch) {
+        mesh.removeFromParent();
+        mesh.geometry.dispose();
+        if (mesh.material !== first.material) mesh.material.dispose();
+      }
     }
 
     const instance: TownInstance = {

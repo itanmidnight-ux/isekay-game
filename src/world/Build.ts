@@ -469,9 +469,12 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
   parts.push(box(0.74, 0.16, 0.78, w * 0.27, h + rh * 0.98, -d * 0.2, 0, beam));
 
   const group = new THREE.Group();
-  group.add(mergedMesh(parts, surfaceMaterial()));
+  const shell = mergedMesh(parts, surfaceMaterial());
+  shell.name = 'house-shell';
+  group.add(shell);
   if (glowParts.length) {
     const glow = new THREE.Mesh(mergeParts(glowParts), glowMaterial(opts.lit === false ? 0x69818d : 0xffc46a));
+    glow.name = opts.lit === false ? 'house-glass-unlit' : 'house-glass';
     glow.castShadow = false; glow.receiveShadow = false;
     group.add(glow);
   }

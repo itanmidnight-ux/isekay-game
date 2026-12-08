@@ -23,6 +23,7 @@ export interface WorldSector {
   group: THREE.Group;
   biome: string;
   regionId: string;
+  wildflowers?: THREE.InstancedMesh;
 }
 
 export interface TownPlacement {
@@ -579,6 +580,13 @@ export class World {
     // Continue one sector per frame even when the player stays in this sector.
     const next = this.loadQueue.shift();
     if (next && !this.sectors.has(next.id)) this.loadSector(next.sx, next.sz);
+    const flowerRange = { low: 36, medium: 52, high: 74, ultra: 100 }[this.settings.quality];
+    for (const sector of this.sectors.values()) {
+      if (!sector.wildflowers) continue;
+      const dx = playerX - clamp(playerX, sector.x, sector.x + sector.size);
+      const dz = playerZ - clamp(playerZ, sector.z, sector.z + sector.size);
+      sector.wildflowers.visible = dx * dx + dz * dz <= flowerRange * flowerRange;
+    }
     this.updateWaterBodies(playerX, playerZ);
   }
 
@@ -830,6 +838,7 @@ export class World {
       if (y < WATER_LEVEL && this.getWaterBodyAt(x, z)) continue;
       blooms.push({ x, y, z, tint: [0xffd4e8, 0xffef8a, 0x9fe8ff][Math.floor(rng() * 3)] });
     }
+    let wildflowers: THREE.InstancedMesh | undefined;
     if (blooms.length) {
       const parts = flower(0xffffff);
       const template = mergedMesh(parts);
@@ -846,10 +855,11 @@ export class World {
       batch.name = 'sector-wildflowers';
       batch.receiveShadow = true;
       group.add(batch);
+      wildflowers = batch;
     }
 
     this.group.add(group);
-    this.sectors.set(id, { id, x: x0, z: z0, size, group, biome: region.biome, regionId: region.id });
+    this.sectors.set(id, { id, x: x0, z: z0, size, group, biome: region.biome, regionId: region.id, wildflowers });
   }
 
   collide(x: number, z: number, radius: number) {

@@ -462,7 +462,11 @@ for (const townSpec of Town.specs()) {
   assertPbrMeshes(group, townSpec.id);
   assert.equal(instance.gates.length, townSpec.walled ? 4 : 0);
   assert.equal(instance.colliders.filter(collider => collider.gateId !== undefined).length, instance.gates.length);
-  if (townSpec.id === 'aldoria') assert.ok(instance.anchors.has('bakery'));
+  if (townSpec.id === 'aldoria') {
+    assert.ok(instance.anchors.has('bakery'));
+    assert.ok(group.children.some(mesh => mesh.name === 'house-shell-batch' && mesh.castShadow));
+    assert.ok(group.children.some(mesh => mesh.name === 'house-glass-batch' && !mesh.castShadow));
+  }
   for (const building of instance.buildings) {
     generatedTownDoorCount++;
     assert.ok(!registeredBuildingIds.has(building.id), `town door id ${building.id} must be globally unique`);
@@ -470,6 +474,9 @@ for (const townSpec of Town.specs()) {
     assert.ok(Number.isFinite(building.door.x) && Number.isFinite(building.door.y) && Number.isFinite(building.door.z), `${building.id} must have a valid door position`);
     assert.ok(resolveInteriorKind(building.kind), `${building.id} must resolve to an interior`);
     if (building.doorMesh instanceof DoorPanel) {
+      if (building.kind === 'house') {
+        assert.ok(building.doorMesh.parent === building.visualRoot, `${building.id}: the door remains attached to its own house`);
+      }
       const leafPivots = building.doorMesh.children;
       const closedPositions = leafPivots.map(pivot => pivot.position.toArray());
       building.doorMesh.setAngle(Math.PI / 2);
