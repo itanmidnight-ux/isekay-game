@@ -324,7 +324,9 @@ export class Player {
     const eyeMesh = new THREE.Mesh(mergeColored(eyeParts), this.eyeMaterial);
     head.add(eyeMesh);
     // Brillo de ojos como mesh separado para mejor control
-    const eyeGlowMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false });
+    const eyeGlowMaterial = finishSurface(new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: 0.19, transparent: true, opacity: 0.82, depthWrite: false,
+    }), 'water');
     const eyeGlowMesh = new THREE.Mesh(mergeColored(eyeGlowParts), eyeGlowMaterial);
     eyeGlowMesh.renderOrder = 10;
     head.add(eyeGlowMesh);

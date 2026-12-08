@@ -308,7 +308,10 @@ export class ViewModel {
         if (itemId.toLowerCase().includes('magic')) {
           const glow = new THREE.Mesh(
             new THREE.PlaneGeometry(spec.bladeW * 1.6, spec.bladeLen * 0.9),
-            new THREE.MeshBasicMaterial({ color: spec.blade, transparent: true, opacity: 0.45, depthWrite: false }),
+            finishSurface(new THREE.MeshStandardMaterial({
+              color: spec.blade, emissive: spec.blade, emissiveIntensity: 1.6,
+              transparent: true, opacity: 0.45, depthWrite: false,
+            }), 'metal'),
           );
           glow.position.set(0, -0.33 - spec.bladeLen / 2, 0.115);
           g.add(glow);
