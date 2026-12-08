@@ -112,7 +112,7 @@ try {
   await waitFor(`document.body.innerText.includes('Partida guardada en ranura 1')`);
   results.saved = true;
 
-  const loadAt = async (position, rotation) => {
+  const loadAt = async (position, rotation, gold) => {
     await evaluate(`(async () => {
       const db = await new Promise((res, rej) => {
         const r = indexedDB.open('isekai_eternal', 2);
@@ -131,7 +131,7 @@ try {
       }
       slot.data.position = ${JSON.stringify(position)};
       slot.data.rotation = ${rotation};
-      slot.data.hp = 9999;
+      if (${gold !== undefined}) slot.data.gold = ${gold ?? 0};
       let hash = 0x811c9dc5;
       const serialized = JSON.stringify(slot.data);
       for (let i = 0; i < serialized.length; i++) { hash ^= serialized.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
@@ -172,6 +172,18 @@ try {
   await waitFor(`${interactLabel}?.startsWith('Entrar en Gremio')`);
   results.guildDoorRoundTrip = true;
 
+  await loadAt([14.2, 0, 8.4], 2.19, 30);
+  await waitFor(`${interactLabel} === 'Hablar con Inés Molinera'`);
+  const marketShot = await send('Page.captureScreenshot', { format: 'png' });
+  await writeFile('/tmp/opencode/isekai-market.png', Buffer.from(marketShot.data, 'base64'));
+  await touchInteract();
+  await waitFor(`document.body.innerText.includes('Comprar pan y raciones')`);
+  await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Comprar pan y raciones').click()`);
+  await waitFor(`[...document.querySelectorAll('.mui-card-title')].some(node => node.textContent === 'Pan Duro')`);
+  await evaluate(`[...document.querySelectorAll('.mui-card-title')].find(node => node.textContent === 'Pan Duro').closest('.mui-card').querySelector('button').click()`);
+  await waitFor(`document.body.innerText.includes('Comprado: Pan Duro')`);
+  results.bakeryPurchase = true;
+
   await loadAt([230, 0, -188.2], Math.PI);
   await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`);
   results.dungeonEntranceLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
@@ -195,7 +207,7 @@ try {
   results.dungeonExited = true;
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
-  if (!results.skillSelectionStable || !results.saved || !results.guildDoorRoundTrip || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  if (!results.skillSelectionStable || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;

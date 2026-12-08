@@ -1,7 +1,8 @@
+import { enemyAppearance } from './EnemyAppearance';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { EnemyDef } from '../data/types';
-import { glowSprite, toonGradient, surfaceDetail, makeTextTexture } from '../render/Materials';
+import { getDetailTexture, glowSprite, toonGradient, surfaceDetail, makeTextTexture } from '../render/Materials';
 import { clamp, lerp, smoothstep } from '../core/MathUtils';
 import { disposeTintedGLBMaterials, loadGLB, playAnimation } from '../loaders/GLBLoader';
 import type { GLBAssetConfig } from '../loaders/GLBLoader';
@@ -19,7 +20,8 @@ function enemyVisualAsset(def: EnemyDef): GLBAssetConfig | undefined {
   const asset = creatureAssetForEnemyId(def.id);
   if (!asset) return undefined;
   const tintStrength = def.body === 'slime' ? 0.55 : def.body === 'elemental' ? 0.3 : 0.18;
-  return { ...asset, tint: def.color, tintStrength };
+  const tint = new THREE.Color(def.color).offsetHSL(enemyAppearance(def).colorShift, 0, 0);
+  return { ...asset, tint, tintStrength };
 }
 
 export type EnemyState = 'idle' | 'chase' | 'windup' | 'attack' | 'hurt' | 'dead';
@@ -153,7 +155,7 @@ function wingGeometry(width: number, height: number): THREE.BufferGeometry {
 
 export class Enemy {
   readonly runtime: EnemyRuntime;
-  private bodyMaterial: THREE.MeshToonMaterial;
+  private bodyMaterial: THREE.MeshStandardMaterial;
   private eyeMaterial: THREE.MeshToonMaterial;
   private aura?: THREE.Sprite;
   private attackTelegraph?: THREE.Mesh;
@@ -226,7 +228,9 @@ export class Enemy {
     // Hide procedural visual
     this.runtime.visual.visible = false;
     this.runtime.group.add(glb.scene);
+    const { width, height, depth } = this.appearance;
     glb.scene.scale.multiplyScalar(this.runtime.def.scale);
+    glb.scene.scale.multiply(new THREE.Vector3(width, height, depth));
     glb.scene.position.multiplyScalar(this.runtime.def.scale);
     this.syncDemonLordPhaseVisual();
   }
@@ -240,6 +244,7 @@ export class Enemy {
   }
 
   constructor(def: EnemyDef, position: THREE.Vector3) {
+    this.appearance = enemyAppearance(def);
     const group = new THREE.Group();
     group.position.copy(position);
     group.userData.entityType = 'enemy';
@@ -255,11 +260,13 @@ export class Enemy {
       group.add(this.attackTelegraph);
     }
 
-    this.bodyMaterial = new THREE.MeshToonMaterial({
+    this.bodyMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
       map: surfaceDetail(),
-      gradientMap: toonGradient(),
+      normalMap: getDetailTexture(def.body === 'beast' ? 'fur' : def.body === 'dragon' ? 'scales' : def.body === 'elemental' ? 'stone' : 'leather'),
+      normalScale: new THREE.Vector2(0.3, 0.3),
+      roughness: def.body === 'slime' ? 0.28 : 0.82,
       side: THREE.DoubleSide,
       emissive: 0x000000,
       emissiveIntensity: 0,
@@ -277,7 +284,10 @@ export class Enemy {
     }
 
     const rig = this.createRig(def);
-    group.add(rig.visual);
+    const silhouette = new THREE.Group();
+    silhouette.scale.set(this.appearance.width, this.appearance.height, this.appearance.depth);
+    silhouette.add(rig.visual);
+    group.add(silhouette);
     this.extraLegs = rig.extraLegs;
     this.wings = rig.wings;
     this.tail = rig.tail;
@@ -367,6 +377,8 @@ export class Enemy {
     this.runtime = runtime;
   }
 
+  readonly appearance: ReturnType<typeof enemyAppearance>;
+
   private mesh(parts: ColoredPart[], material: THREE.Material = this.bodyMaterial): THREE.Mesh {
     const mesh = new THREE.Mesh(mergeColored(parts), material);
     mesh.castShadow = true;
@@ -390,7 +402,7 @@ export class Enemy {
     const rig: EnemyRig = { visual, body, head, leftArm, rightArm, leftLeg, rightLeg, eyeParts, extraLegs, wings, tail, orbiters };
     visual.add(body, leftLeg, rightLeg);
 
-    const color = def.color;
+    const color = new THREE.Color(def.color).offsetHSL(this.appearance.colorShift, 0, 0).getHex();
     const accent = def.accent;
     const shade = new THREE.Color(def.color).multiplyScalar(0.48).getHex();
     const glow = new THREE.Color(def.accent).lerp(new THREE.Color(0xffffff), 0.22).getHex();
@@ -762,6 +774,20 @@ export class Enemy {
       ]));
     }
 
+    const ornament = this.appearance.ornament;
+    if (def.body === 'skeleton' || def.body === 'humanoid') {
+      const side = ornament < 0.5 ? -1 : 1;
+      const crest = def.behaviour === 'boss' ? 0.25 : 0.08 + ornament * 0.12;
+      head.add(this.mesh([
+        part(new THREE.BoxGeometry(0.25 + ornament * 0.12, 0.055, 0.085), accent, [side * 0.09, 0.21, 0.24], [0, 0, side * 0.15]),
+        part(new THREE.ConeGeometry(0.072, crest, 5), shade, [side * 0.19, 0.27, -0.02], [0, 0, -side * 0.4]),
+      ]));
+    } else if (def.body === 'elemental' || def.body === 'spirit' || def.body === 'slime') {
+      const core = def.body === 'slime'
+        ? part(new THREE.SphereGeometry(0.11, 10, 7), accent, [(ornament - 0.5) * 0.34, 0.12, 0.43])
+        : part(new THREE.OctahedronGeometry(0.15 + ornament * 0.11), accent, [0, 0.32 + ornament * 0.21, 0.06], [0, ornament, 0.25]);
+      body.add(this.mesh([core]));
+    }
     return rig;
   }
 

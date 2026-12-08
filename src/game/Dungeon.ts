@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { box, cyl, mergedMesh, sph, type Part } from '../world/Build';
-import { surfaceDetail } from '../render/Materials';
+import { transform, box, cyl, mergedMesh, sph, type Part } from '../world/Build';
+import { applyMasonryUV, masonryMaterial } from '../render/Materials';
 import { hash, mulberry32 } from '../core/MathUtils';
 import type { DungeonDef, DungeonTheme } from '../data/dungeons';
 
@@ -125,13 +125,14 @@ export class DungeonRoom {
     this.addThemeDetails(this.floorTheme, theme.accent, random, parts);
     this.addTorches(entry, hub, arena, theme.glow, flames);
 
-    const staticMesh = mergedMesh(parts, new THREE.MeshLambertMaterial({ vertexColors: true, map: surfaceDetail() }));
+    const staticMesh = mergedMesh(parts, masonryMaterial(0xffffff, true));
+    applyMasonryUV(staticMesh.geometry);
     staticMesh.castShadow = false;
     this.group.add(staticMesh);
     const flameMesh = mergedMesh(flames, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
     this.group.add(flameMesh);
-    for (const [x, z] of [[-12, -8], [12, -8], [0, -34]] as const) {
-      const light = new THREE.PointLight(theme.glow, 3.2, 22, 2);
+    for (const [x, z] of [[0, 12], [-12, -8], [12, -8], [0, -34]] as const) {
+      const light = new THREE.PointLight(theme.glow, 15, 18, 2);
       light.position.set(x, 2.5, z); this.group.add(light);
     }
 
@@ -202,8 +203,17 @@ export class DungeonRoom {
     const z0 = area.z - area.d / 2, z1 = area.z + area.d / 2;
     parts.push(box(0.24, 4.8, area.d, x0, 2.35, area.z, 0, color));
     parts.push(box(0.24, 4.8, area.d, x1, 2.35, area.z, 0, color));
-    parts.push(box(area.w, 0.28, 0.4, area.x, 5, z0, 0, color));
-    parts.push(box(area.w, 0.28, 0.4, area.x, 5, z1, 0, color));
+    const radius = area.w / 2 - 0.12;
+    for (const z of [z0, z1]) {
+      for (let segment = 0; segment < 11; segment++) {
+        const angle = (segment + 0.5) * Math.PI / 11;
+        parts.push({
+          geo: transform(new THREE.BoxGeometry(radius * 0.285, 0.32, 0.55),
+            area.x + Math.cos(angle) * radius, 3.1 + Math.sin(angle) * radius, z, 0, 0, angle + Math.PI / 2),
+          color: new THREE.Color(color).multiplyScalar(segment === 5 ? 1.22 : 0.92 + segment % 3 * 0.06).getHex(),
+        });
+      }
+    }
   }
 
   private addRoomDetails(entry: RoomArea, hub: RoomArea, arena: RoomArea, color: number, parts: Part[]) {

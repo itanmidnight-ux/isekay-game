@@ -1,3 +1,4 @@
+import type { NpcDef } from '../data/types';
 import * as THREE from 'three';
 
 export type NpcIntent = 'patrol' | 'defend' | 'work' | 'rest' | 'socialize' | 'mission' | 'heal' | 'court';
@@ -24,11 +25,17 @@ export interface NpcContext {
 const hash = (id: string) => { let h = 0; for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0; return Math.abs(h); };
 
 /** Utility AI pequeña y escalonada. Decide intenciones; NpcActors dirige el cuerpo. */
+export function npcScheduleAt(schedule: NpcDef['schedule'], hour: number) {
+  return schedule.find(({ h0, h1 }) => h0 < h1 ? hour >= h0 && hour < h1 : h0 > h1 && (hour >= h0 || hour < h1));
+}
+
 export class NpcBrain {
   decision: NpcDecision;
-  private timer = Math.random() * 0.45;
+  private timer = 0;
+  private readonly target = new THREE.Vector3();
 
-  constructor(private role: string) {
+  constructor(private role: string, private schedule: NpcDef['schedule'] = [],
+    private offset: [number, number] = [0, 0], private profession?: NpcDef['profession']) {
     this.decision = { intent: role === 'guard' ? 'patrol' : role === 'king' ? 'court' : 'work', target: new THREE.Vector3(), speed: 0.8, label: 'Trabajando' };
   }
 
@@ -44,6 +51,33 @@ export class NpcBrain {
     }
     if ((this.role === 'priest' || this.role === 'healer') && ctx.playerHpRatio < 0.55 && ctx.position.distanceTo(ctx.player) < 8) {
       return this.set('heal', ctx.player, 1.25, 'Atendiendo heridos');
+    }
+    const appointment = npcScheduleAt(this.schedule, ctx.hour);
+    if (appointment && this.role !== 'king') {
+      const { place, pos } = appointment;
+      const guard = this.role === 'guard';
+      const adventurer = this.role === 'adventurer';
+      if (place === 'home') return this.set('rest', ctx.home, 1.15, 'Volviendo a casa');
+      const waypoint = pos ? this.target.set(pos[0] + this.offset[0], 0, pos[1] + this.offset[1]) : ctx.work;
+      if (place === 'patrol') {
+        const phase = Math.floor(ctx.hour * 3 + hash(ctx.id) % 4) % 4;
+        const baseX = waypoint.x, baseZ = waypoint.z;
+        this.target.set(baseX + (phase < 2 ? 3 : -3), 0, baseZ + (phase % 2 ? 2.5 : -2.5));
+        return this.set('patrol', this.target, 1.15, 'Patrullando su puesto');
+      }
+      if (place === 'tavern') return this.set('socialize', waypoint, 1.05, 'Descansando en la posada');
+      if (place === 'guild' && adventurer && ctx.hour >= 9 && ctx.hour < 17) {
+        const progress = Math.floor(ctx.hour * 2) % 4;
+        return this.set('mission', progress < 2 ? this.guildMission(ctx.day, ctx.id, ctx.work) : waypoint, 1.4, 'En contrato del gremio');
+      }
+      const activity = this.profession === 'cook' ? place === 'market' ? 'Vendiendo la hornada' : 'Amasando pan'
+        : this.role === 'blacksmith' ? 'Forjando herramientas'
+        : this.role === 'alchemist' ? 'Preparando extractos'
+        : guard ? 'Vigilando el puesto'
+        : place === 'market' ? 'Atendiendo el mercado'
+        : place === 'temple' ? 'Atendiendo el santuario'
+        : place === 'guild' ? 'Atendiendo el gremio' : 'Trabajando';
+      return this.set('work', waypoint, 1.2, activity);
     }
     if (this.role === 'king') {
       if (ctx.hour >= 23 || ctx.hour < 6) return this.set('rest', ctx.home, 0.7, 'Descansando en el castillo');

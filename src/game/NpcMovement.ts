@@ -22,10 +22,10 @@ export function resolveNpcStep(
     [x + (dx / distance * 0.55 - dz / distance * 0.83 * Math.sign(side || 1)) * step, z + (dz / distance * 0.55 + dx / distance * 0.83 * Math.sign(side || 1)) * step],
     [x + (dx / distance * 0.55 + dz / distance * 0.83 * Math.sign(side || 1)) * step, z + (dz / distance * 0.55 - dx / distance * 0.83 * Math.sign(side || 1)) * step],
   ];
-  const before = Math.hypot(dx, dz);
+  const clearance = Math.min(step, distance) * 0.05;
   for (const [nextX, nextZ] of candidates) {
     if (collides(nextX, nextZ, radius)) continue;
-    if (Math.hypot(targetX - nextX, targetZ - nextZ) < before - 0.015) return [nextX, nextZ];
+    if (Math.hypot(targetX - nextX, targetZ - nextZ) < distance - clearance) return [nextX, nextZ];
   }
   return [x, z];
 }

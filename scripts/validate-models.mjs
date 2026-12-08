@@ -20,6 +20,8 @@ const assets = [
   { name: 'young dragon', path: 'assets/Creatures/exports/YoungDragon.glb', minHeight: 1.7, maxHeight: 4.2, minAnimations: 6, maxAnimations: ['Idle', 'Walk', 'Run', 'Attack', 'Hit', 'Death'], maxTriangles: 12000, maxMeshes: 40, ground: true },
   { name: 'wild boar', path: 'assets/Creatures/exports/WildBoar.glb', minHeight: 1.2, maxHeight: 2.1, minAnimations: 6, maxAnimations: ['Idle', 'Walk', 'Run', 'Attack', 'Hit', 'Death'], maxTriangles: 6000, maxMeshes: 20, ground: true },
   { name: 'storm eagle', path: 'assets/Creatures/exports/StormEagle.glb', minHeight: 1.0, maxHeight: 2.2, minAnimations: 6, maxAnimations: ['Idle', 'Walk', 'Run', 'Attack', 'Hit', 'Death'], maxTriangles: 7000, maxMeshes: 20, ground: true },
+  { name: 'cave bear', path: 'assets/Creatures/exports/CaveBear.glb', minHeight: 1.4, maxHeight: 2.0, maxTriangles: 5200, maxMeshes: 28, minAnimations: 6, ground: true, requiredNodes: ['Head', 'Tail'] },
+  { name: 'night panther', path: 'assets/Creatures/exports/NightPanther.glb', minHeight: 0.9, maxHeight: 1.5, maxTriangles: 5200, maxMeshes: 28, minAnimations: 6, ground: true, requiredNodes: ['Head', 'Tail'] },
 ];
 const loader = new GLTFLoader();
 

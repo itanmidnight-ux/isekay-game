@@ -306,3 +306,69 @@ export function createWeaponTrail(color: number, length = 1.2): THREE.Mesh {
   trail.userData.trailLength = length;
   return trail;
 }
+
+/** Seamless stone courses in world space. A tile covers two metres on each axis. */
+export function masonryMaterial(color = 0xffffff, vertexColors = false) {
+  if (!masonryMaps) masonryMaps = createMasonryMaps();
+  return new THREE.MeshStandardMaterial({
+    color, vertexColors, map: masonryMaps.color, normalMap: masonryMaps.normal,
+    normalScale: new THREE.Vector2(0.65, 0.65), roughness: 0.92,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  });
+}
+
+let masonryMaps: { color: THREE.DataTexture; normal: THREE.DataTexture } | undefined;
+
+function createMasonryMaps() {
+  const size = 256;
+  const height = new Float32Array(size * size);
+  const albedo = new Uint8Array(size * size * 4);
+  const normal = new Uint8Array(albedo.length);
+  const noise = (x: number, y: number) => ((Math.imul(x + 371, 374761393) ^ Math.imul(y + 53, 668265263)) >>> 0) / 4294967295;
+  for (let y = 0; y < size; y++) {
+    const row = y >> 5;
+    for (let x = 0; x < size; x++) {
+      const shifted = (x + (row % 2) * 32) & 255;
+      const column = shifted >> 6;
+      const u = shifted % 64, v = y % 32;
+      const wear = Math.sin(u / 6) * Math.cos(v / 7) + (noise(x, y) - 0.5) * 2;
+      const edge = Math.min(u, 63 - u, v, 31 - v) + wear;
+      const stone = THREE.MathUtils.smoothstep(edge, 0.5, 5);
+      const shade = 158 + 42 * noise(column, row) + wear * 9;
+      const index = y * size + x;
+      height[index] = stone * 0.85 + wear * 0.032;
+      albedo.set([92 + stone * (shade - 92), 88 + stone * (shade - 95), 83 + stone * (shade - 98), 255], index * 4);
+    }
+  }
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = height[y * size + ((x - 1) & 255)] - height[y * size + ((x + 1) & 255)];
+    const dy = height[((y - 1) & 255) * size + x] - height[((y + 1) & 255) * size + x];
+    const length = Math.hypot(dx, dy, 1);
+    normal.set([128 + 127 * dx / length, 128 + 127 * dy / length, 128 + 127 / length, 255], (y * size + x) * 4);
+  }
+  function texture(bytes: Uint8Array, colorSpace: string) {
+    const map = new THREE.DataTexture(bytes, size, size);
+    map.colorSpace = colorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.magFilter = THREE.LinearFilter;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.anisotropy = 4;
+    map.needsUpdate = true;
+    return map;
+  }
+  return { color: texture(albedo, THREE.SRGBColorSpace), normal: texture(normal, THREE.NoColorSpace) };
+}
+
+/** Project UVs in metres using the dominant face axis. */
+export function applyMasonryUV(geometry: THREE.BufferGeometry) {
+  const position = geometry.getAttribute('position');
+  const normals = geometry.getAttribute('normal');
+  const uv = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i++) {
+    const x = Math.abs(normals.getX(i)), y = Math.abs(normals.getY(i)), z = Math.abs(normals.getZ(i));
+    uv[i * 2] = (x > y && x > z ? position.getZ(i) : position.getX(i)) / 2;
+    uv[i * 2 + 1] = (y >= x && y >= z ? -position.getZ(i) : position.getY(i)) / 2;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}

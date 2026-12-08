@@ -524,9 +524,9 @@ export class CombatSystem {
         if (r.timer <= 0) r.state = 'chase';
       } else if (r.state === 'idle') {
         // Patrulla suave alrededor de su punto de origen en bosques y praderas.
-        r.phase += dt * 0.5;
-        const roamX = r.home.x + Math.cos(r.phase * 0.4) * 3.5;
-        const roamZ = r.home.z + Math.sin(r.phase * 0.4) * 3.5;
+        r.phase += dt * 0.5 * enemy.appearance.patrolRate;
+        const roamX = r.home.x + Math.cos(r.phase * 0.4) * enemy.appearance.patrolRadius;
+        const roamZ = r.home.z + Math.sin(r.phase * 0.4) * enemy.appearance.patrolRadius;
         const dx = roamX - r.group.position.x;
         const dz = roamZ - r.group.position.z;
         if (dx * dx + dz * dz > 0.4) {

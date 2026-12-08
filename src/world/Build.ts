@@ -513,7 +513,7 @@ export function wallSegment(w: number, h: number, thick: number, stone: number):
   return p;
 }
 
-export function marketStall(color: number): Built {
+export function marketStall(color: number, bakery = false): Built {
   const parts: Part[] = [];
   const wood = 0x6b4930;
   parts.push(box(2.7, 0.18, 1.45, 0, 1.08, 0, 0, wood));
@@ -527,14 +527,30 @@ export function marketStall(color: number): Built {
     parts.push({ geo: transform(new THREE.BoxGeometry(0.46, 0.08, 1.9), -1.16 + i * 0.46, 2.25 + (i % 2) * 0.015, 0, 0.14, 0, 0), color: stripe });
     parts.push(box(0.46, 0.22, 0.06, -1.16 + i * 0.46, 2.08, 0.93, 0, stripe));
   }
-  // Mercancías, cajas, telas y pequeñas piezas de artesanía.
-  parts.push(box(0.8, 0.52, 0.62, -0.68, 1.43, 0.1, 0, 0x8a6446));
-  parts.push(box(0.62, 0.42, 0.5, 0.55, 1.38, -0.08, 0.18, 0x9a7048));
-  parts.push(sph(0.16, -0.42, 1.36, 0.32, 0xe25c3f, 8));
-  parts.push(sph(0.15, -0.1, 1.35, 0.35, 0xf0b83c, 8));
-  parts.push(sph(0.14, 0.24, 1.34, 0.32, 0x68a85a, 8));
-  parts.push(cyl(0.11, 0.14, 0.34, 7, 0.78, 1.42, 0.24, 0x6fa7c8));
-  parts.push(cyl(0.09, 0.12, 0.3, 7, 1.03, 1.41, 0.12, 0xa96bc0));
+  if (bakery) {
+    for (const shelf of [-0.63, 0.58]) {
+      parts.push(box(0.93, 0.05, 0.71, shelf, 1.205, 0, 0, 0x563926));
+      for (let index = 0; index < 5; index++) {
+        const x = shelf + (index % 3 - 1) * 0.24;
+        const z = index < 3 ? 0.15 : -0.17;
+        parts.push({
+          geo: transform(new THREE.SphereGeometry(1, 12, 7), x, 1.29, z, 0, (index % 3 - 1) * 0.18, 0, 0.105, 0.075, 0.147),
+          color: index % 2 ? 0xc9843e : 0xa9612b,
+        });
+        for (const notch of [-1, 1]) {
+          parts.push(box(0.13, 0.012, 0.012, x + 0.015, 1.351, z + notch * 0.042, 0.32, 0xe3ac65));
+        }
+      }
+    }
+  } else {
+    parts.push(box(0.8, 0.52, 0.62, -0.68, 1.43, 0.1, 0, 0x8a6446));
+    parts.push(box(0.62, 0.42, 0.5, 0.55, 1.38, -0.08, 0.18, 0x9a7048));
+    parts.push(sph(0.16, -0.42, 1.36, 0.32, 0xe25c3f, 8));
+    parts.push(sph(0.15, -0.1, 1.35, 0.35, 0xf0b83c, 8));
+    parts.push(sph(0.14, 0.24, 1.34, 0.32, 0x68a85a, 8));
+    parts.push(cyl(0.11, 0.14, 0.34, 7, 0.78, 1.42, 0.24, 0x6fa7c8));
+    parts.push(cyl(0.09, 0.12, 0.3, 7, 1.03, 1.41, 0.12, 0xa96bc0));
+  }
   parts.push(box(0.55, 0.38, 0.45, 0, 0.19, 0.22, 0.12, 0x745136));
   parts.push(box(0.45, 0.3, 0.38, -0.35, 0.15, -0.2, -0.2, 0x8b6543));
   parts.push(box(0.9, 0.5, 0.08, 0.76, 1.65, 0.55, 0, color));

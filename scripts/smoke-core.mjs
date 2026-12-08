@@ -24,6 +24,8 @@ import { doorPromptState } from '../src/game/DoorSystem.ts';
 import { dateAvailableToday, romanceStage, RomanceSystem } from '../src/systems/Romance.ts';
 import { locomotionProfile } from '../src/systems/Locomotion.ts';
 import { npcRoutineWorldPoints } from '../src/game/NpcLocation.ts';
+import { npcScheduleAt } from '../src/game/NpcAI.ts';
+import { enemyAppearance } from '../src/game/EnemyAppearance.ts';
 import { resolveNpcStep } from '../src/game/NpcMovement.ts';
 import { hasNpcLineOfSight } from '../src/game/NpcCombat.ts';
 import { applyWildlifeDamage, WILDLIFE_HUNTING } from '../src/game/WildlifeCombat.ts';
@@ -293,6 +295,16 @@ globalThis.document ??= {
     }),
   }),
 };
+const baker = NPCS.find(npc => npc.id === 'ines_panadera');
+assert.ok(baker?.shop.includes('pan_duro'));
+assert.equal(npcScheduleAt(baker.schedule, 3)?.place, 'home');
+assert.equal(npcScheduleAt(baker.schedule, 6)?.place, 'work');
+assert.equal(npcScheduleAt(baker.schedule, 8)?.place, 'market');
+assert.equal(npcScheduleAt(baker.schedule, 19)?.place, 'tavern');
+assert.ok(resolveNpcStep(0, 0, 2, 0, 0.65 / 60, 1, () => false)[0] > 0,
+  'a slow NPC can advance at the fixed simulation tick');
+assert.equal(new Set(ENEMIES.map(enemy => JSON.stringify(enemyAppearance(enemy)))).size, ENEMIES.length,
+  'enemy definitions have distinct deterministic appearances');
 const woodNormal = getDetailTexture('wood');
 assert.equal(woodNormal.colorSpace, THREE.NoColorSpace, 'procedural normal maps remain linear data textures');
 assert.deepEqual(woodNormal.repeat.toArray().slice(0, 2), [2, 5], 'wood grain has elongated tiling');
@@ -349,6 +361,9 @@ let generatedTownDoorCount = 0;
 let townUsesTexturedPbr = false;
 for (const townSpec of Town.specs()) {
   const { instance, group } = Town.build(townSpec, () => 0);
+  assert.equal(instance.gates.length, townSpec.walled ? 4 : 0);
+  assert.equal(instance.colliders.filter(collider => collider.gateId !== undefined).length, instance.gates.length);
+  if (townSpec.id === 'aldoria') assert.ok(instance.anchors.has('bakery'));
   for (const building of instance.buildings) {
     generatedTownDoorCount++;
     assert.ok(!registeredBuildingIds.has(building.id), `town door id ${building.id} must be globally unique`);

@@ -189,5 +189,7 @@ export const GLB_ASSETS = {
   demonLord: { path: 'assets/Creatures/exports/DemonLord.glb', scale: 0.5, animationMap: { idle: 'Idle', walk: 'Walk', run: 'Run', attack: 'Attack', hit: 'Hit', death: 'Death' } },
   wildBoar: { path: 'assets/Creatures/exports/WildBoar.glb', animationMap: { idle: 'Idle', walk: 'Walk', run: 'Run', attack: 'Attack', hit: 'Hit', death: 'Death' } },
   stormEagle: { path: 'assets/Creatures/exports/StormEagle.glb', animationMap: { idle: 'Idle', walk: 'Walk', run: 'Run', attack: 'Attack', hit: 'Hit', death: 'Death' } },
+  caveBear: { path: 'assets/Creatures/exports/CaveBear.glb', animationMap: { idle: 'Idle', walk: 'Walk', run: 'Run', attack: 'Attack', hit: 'Hit', death: 'Death' } },
+  nightPanther: { path: 'assets/Creatures/exports/NightPanther.glb', animationMap: { idle: 'Idle', walk: 'Walk', run: 'Run', attack: 'Attack', hit: 'Hit', death: 'Death' } },
   guildHouse: { path: 'assets/AR_GuildHouse/exports/AR_GuildHouse.glb', scale: 1.0, castingShadows: true, receivingShadows: true },
 } as const;

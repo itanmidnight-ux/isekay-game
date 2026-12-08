@@ -74,12 +74,14 @@ export class World {
   private readonly gateGrid = new SpatialGrid<{ x: number; z: number; hw: number; hd: number; townId: string; gateId: number }>();
   private gatesClosed = false;
   private guildGateAccess = false;
+  private gateOpening = 1;
 
   private sectorSize = 120;
   private loadedRadius = 3;
   private lastSector = { cx: NaN, cz: NaN };
   private previousPosition = { x: NaN, z: NaN };
   private lastTownVisibility = { x: NaN, z: NaN };
+  private lampLevel = 0;
   private townLights = new Map<string, THREE.PointLight[]>();
   private dungeonLandmarks = new Map<string, { group: THREE.Group; x: number; z: number }>();
   private roadSegments: { a: THREE.Vector2; b: THREE.Vector2 }[] = [];
@@ -127,9 +129,8 @@ export class World {
       built.group.traverse(o => { if (o instanceof THREE.PointLight) lights.push(o); });
       this.townLights.set(spec.id, lights);
       for (const c of built.instance.colliders) {
-        const gate = c as typeof c & { isGate?: boolean; gateId?: number };
-        if (gate.isGate) {
-          this.gateColliders.push({ x: c.x + cx, z: c.z + cz, hw: c.hw, hd: c.hd, townId: spec.id, gateId: gate.gateId ?? 0 });
+        if (c.gateId !== undefined) {
+          this.gateColliders.push({ x: c.x + cx, z: c.z + cz, hw: c.hw, hd: c.hd, townId: spec.id, gateId: c.gateId });
         } else {
           this.colliders.push({ x: c.x + cx, z: c.z + cz, hw: c.hw, hd: c.hd });
         }
@@ -468,6 +469,36 @@ export class World {
     this.updateWaterBodies(playerX, playerZ);
   }
 
+  updateTownLights(hour: number) {
+    const dawn = THREE.MathUtils.smoothstep(hour, 5.4, 6.5);
+    const dusk = THREE.MathUtils.smoothstep(hour, 17.4, 18.5);
+    const level = Math.max(1 - dawn, dusk);
+    if (Math.abs(level - this.lampLevel) < 0.02 && (level > 0) === (this.lampLevel > 0)) return;
+    this.lampLevel = level;
+    for (const lights of this.townLights.values()) {
+      for (const light of lights) light.intensity = 10 * level;
+    }
+    const { x, z } = this.lastTownVisibility;
+    // Refresh the point-light budget even if the player is standing still.
+    this.lastTownVisibility = { x: NaN, z: NaN };
+    if (Number.isFinite(x + z)) this.updateTownVisibility(x, z);
+  }
+
+  updateTownGates(dt: number, playerX: number, playerZ: number) {
+    let target = this.gatesClosed && !this.guildGateAccess ? 0 : 1;
+    if (target === 0 && this.gateOpening >= 0.42) {
+      const occupied = this.gateGrid.forEachNear(playerX, playerZ, 0.48, gate =>
+        Math.abs(playerX - gate.x) < gate.hw + 0.48 && Math.abs(playerZ - gate.z) < gate.hd + 0.48);
+      if (occupied) target = 0.56;
+    }
+    const opening = THREE.MathUtils.damp(this.gateOpening, target, 2.5, dt);
+    if (Math.abs(opening - this.gateOpening) < 0.00001) return;
+    this.gateOpening = opening;
+    for (const place of this.towns.values()) {
+      for (const gate of place.instance.gates) gate.panel.position.y = gate.ground + gate.lift * opening;
+    }
+  }
+
   updateWaterAnimation(seconds: number) {
     if (this.settings.quality !== 'low') animateWater(seconds);
   }
@@ -496,7 +527,7 @@ export class World {
       const d2 = dx * dx + dz * dz;
       const visible = d2 < this.townVisibilityRange * this.townVisibilityRange * (this.settings.quality === 'high' ? 1 : 0.6);
       place.instance.group.visible = visible;
-      const lit = visible && d2 < this.lightVisibilityRange * this.lightVisibilityRange;
+      const lit = this.lampLevel > 0 && visible && d2 < this.lightVisibilityRange * this.lightVisibilityRange;
       const lights = this.townLights.get(id);
       if (lights) for (const light of lights) light.visible = lit;
     }
@@ -665,7 +696,7 @@ export class World {
       if (along < deck.hw - 0.25 && Math.abs(across - deck.hd) < radius + 0.18) return true;
     }
     // Gate state changes at runtime, so gates have a separate static index.
-    if (this.gatesClosed && !this.guildGateAccess) {
+    if (this.gateOpening < 0.42) {
       const blockedByGate = this.gateGrid.forEachNear(x, z, radius, g => {
         const dx = x - g.x;
         const dz = z - g.z;
@@ -682,9 +713,6 @@ export class World {
 
   setGatesClosed(closed: boolean) {
     this.gatesClosed = closed;
-    for (const g of this.gateColliders) {
-      // Visual feedback handled by town instance
-    }
   }
 
   setGuildGateAccess(certified: boolean) {

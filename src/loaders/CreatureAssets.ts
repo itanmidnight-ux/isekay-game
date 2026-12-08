@@ -4,6 +4,8 @@ import type { NpcDef } from '../data/types';
 /** Authored model coverage; unknown species keep their procedural gameplay rig. */
 export function creatureAssetForEnemyId(id: string): GLBAssetConfig | undefined {
   const key = id.toLowerCase();
+  if (key === 'oso_caverna') return GLB_ASSETS.caveBear;
+  if (key === 'pantera_nocturna') return GLB_ASSETS.nightPanther;
   if (/dragon/.test(key)) return GLB_ASSETS.youngDragon;
   if (/golem_piedra/.test(key)) return GLB_ASSETS.stoneGolem;
   if (/slime/.test(key)) return GLB_ASSETS.greenSlime;

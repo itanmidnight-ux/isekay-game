@@ -172,6 +172,32 @@
         "Hit",
         "Death"
       ]
+    },
+    {
+      "file": "CaveBear.glb",
+      "triangles": 3544,
+      "triangleBudget": 5200,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "NightPanther.glb",
+      "triangles": 3576,
+      "triangleBudget": 5200,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
     }
   ]
 }

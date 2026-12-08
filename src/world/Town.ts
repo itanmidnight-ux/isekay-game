@@ -5,7 +5,7 @@ import {
   mergedMesh, mergeParts, box, cyl, cone, sph, rock, pineTree, broadTree, deadTree, cactus,
   grassTuft, flower, mushroom, Part, Built,
 } from './Build';
-import { getDetailTexture, makeTextTexture, surfaceDetail } from '../render/Materials';
+import { applyMasonryUV, getDetailTexture, makeTextTexture, masonryMaterial, surfaceDetail } from '../render/Materials';
 import { mulberry32 } from '../core/MathUtils';
 
 export interface TownAnchor { name: string; pos: THREE.Vector3; facing: number; }
@@ -15,10 +15,17 @@ export interface TownBuilding {
   door: THREE.Vector3; doorMesh?: THREE.Object3D; visualRoot?: THREE.Group; interior?: string;
 }
 export interface TownNpcSpawn { anchor: string; role: string; count: number; }
+interface TownGate {
+  panel: THREE.Mesh;
+  ground: number;
+  lift: number;
+}
+
 export interface TownInstance {
   id: string; name: string; center: THREE.Vector3; radius: number;
   buildings: TownBuilding[]; anchors: Map<string, TownAnchor>;
-  colliders: { x: number; z: number; hw: number; hd: number }[];
+  colliders: { x: number; z: number; hw: number; hd: number; gateId?: number }[];
+  gates: TownGate[];
   group: THREE.Group; lamps: THREE.Object3D[]; guards: number;
   /** Named spawn points for ambient villagers. */
   wander: THREE.Vector3[];
@@ -221,7 +228,8 @@ export class Town {
   static build(spec: TownSpec, groundY: (x: number, z: number) => number): { instance: TownInstance; group: THREE.Group } {
     const st = STYLE[spec.style];
     const group = new THREE.Group();
-    const colliders: { x: number; z: number; hw: number; hd: number }[] = [];
+    const colliders: TownInstance['colliders'] = [];
+    const gates: TownGate[] = [];
     const anchors = new Map<string, TownAnchor>();
     const buildings: TownBuilding[] = [];
     const lamps: THREE.Object3D[] = [];
@@ -243,11 +251,10 @@ export class Town {
     group.add(cityGround);
 
     const plazaRadius = spec.radius >= 50 ? 12.5 : 10.5;
-    const plaza = new THREE.Mesh(
-      new THREE.CircleGeometry(plazaRadius, 48),
-      new THREE.MeshLambertMaterial({ color: st.roadAlt }),
-    );
-    plaza.rotation.x = -Math.PI / 2;
+    const paving = new THREE.CircleGeometry(plazaRadius, 48);
+    paving.rotateX(-Math.PI / 2);
+    applyMasonryUV(paving);
+    const plaza = new THREE.Mesh(paving, masonryMaterial(new THREE.Color(st.roadAlt).lerp(new THREE.Color(0xffffff), 0.48).getHex()));
     plaza.position.y = baseY + 0.075;
     plaza.receiveShadow = true;
     group.add(plaza);
@@ -269,18 +276,12 @@ export class Town {
       if (len < 0.2) return;
       const ry = Math.atan2(dx, dz);
       const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-      roadParts.push(box(width, 0.12, len, cx, baseY + 0.045, cz, ry, st.road));
+      roadParts.push(box(width, 0.12, len, cx, baseY + 0.045, cz, ry, new THREE.Color(st.road).lerp(new THREE.Color(0xffffff), 0.48).getHex()));
       if (curbs) {
         const nx = Math.cos(ry), nz = -Math.sin(ry);
         for (const side of [-1, 1]) {
           roadParts.push(box(0.42, 0.22, len, cx + nx * (width / 2 + 0.26), baseY + 0.12, cz + nz * (width / 2 + 0.26), ry, st.curb));
         }
-      }
-      const stones = Math.max(1, Math.floor(len / 3.1));
-      for (let i = 0; i < stones; i++) {
-        const t = (i + 0.5) / stones;
-        const jitter = (rng() - 0.5) * 0.18;
-        roadParts.push(box(width * 0.72, 0.065, 0.82, x1 + dx * t + jitter, baseY + 0.135, z1 + dz * t - jitter, ry, i % 3 === 0 ? st.roadAlt : st.road));
       }
       roadCorridors.push({ x1, z1, x2, z2, width });
     };
@@ -357,6 +358,23 @@ export class Town {
         }
         local.push(box((gateHalf + 1.05) * 2 + 1.8, 1.35, 2.25, 0, 8.95, 0, 0, st.stone));
         local.push(box((gateHalf + 1.05) * 2 + 2.2, 0.3, 2.55, 0, 9.72, 0, 0, st.metal));
+        const grid: Part[] = [];
+        for (let bar = -10; bar <= 10; bar++) {
+          grid.push(box(0.095, 5.4, 0.11, bar * 0.49, 2.8, 0, 0, st.metal));
+          grid.push(cone(0.075, 0.19, 4, bar * 0.49, 0.14, 0, st.metal));
+        }
+        for (const y of [0.72, 2.3, 4, 5.42]) grid.push(box(gateHalf * 2, 0.13, 0.15, 0, y, 0, 0, st.metal));
+        const panel = mergedMesh(grid, surfaceMaterial());
+        const lift = 5.5;
+        panel.position.set(x, baseY + lift, z);
+        panel.rotation.y = ry;
+        group.add(panel);
+        colliders.push({ x, z, hw: ry === 0 ? gateHalf : 0.16, hd: ry === 0 ? 0.16 : gateHalf, gateId: gates.length });
+        gates.push({ panel, ground: baseY, lift });
+        for (const side of [-1, 1]) {
+          local.push(box(gateHalf * 2 + 0.7, 2.75, 0.28, 0, 9.7, side * 0.84, 0, st.stone));
+        }
+        local.push(box(gateHalf * 2 + 1.2, 0.26, 2.05, 0, 11.1, 0, 0, st.curb));
         for (const part of local) {
           part.geo.applyMatrix4(new THREE.Matrix4().makeRotationY(ry));
           part.geo.translate(x, baseY, z);
@@ -553,7 +571,11 @@ export class Town {
         if (!isProtected(sx, sz, 0.45)) { found = true; break; }
       }
       if (!found) continue;
-      const stall = marketStall([0x9a3a3a, 0x3a6a9a, 0x9a8a3a, 0x6a3a9a, 0x4f8a55, 0xb07635][i % 6]);
+      const bakery = spec.id === 'aldoria' && !anchors.has('bakery');
+      const stall = marketStall([0x9a3a3a, 0x3a6a9a, 0x9a8a3a, 0x6a3a9a, 0x4f8a55, 0xb07635][i % 6], bakery);
+      if (bakery) anchors.set('bakery', {
+        name: 'bakery', pos: new THREE.Vector3(sx + Math.cos(a) * 2.6, groundY(sx, sz), sz + Math.sin(a) * 2.6), facing: -a - Math.PI / 2,
+      });
       stall.group.position.set(sx, groundY(sx, sz), sz);
       stall.group.rotation.y = -a + Math.PI / 2;
       group.add(stall.group);
@@ -860,11 +882,15 @@ export class Town {
       glow.castShadow = false;
       group.add(glow);
     }
-    if (roadParts.length) group.add(mergedMesh(roadParts, surfaceMaterial()));
+    if (roadParts.length) {
+      const roads = mergedMesh(roadParts, masonryMaterial(0xffffff, true));
+      applyMasonryUV(roads.geometry);
+      group.add(roads);
+    }
 
     const instance: TownInstance = {
       id: spec.id, name: spec.name, center: new THREE.Vector3(0, baseY, 0), radius: R,
-      buildings, anchors, colliders, group, lamps, guards: spec.walled ? 6 : 3, wander,
+      buildings, anchors, colliders, gates, group, lamps, guards: spec.walled ? 6 : 3, wander,
     };
     return { instance, group };
   }

@@ -1224,12 +1224,14 @@ class Game {
       const recipe = RECIPES.find(item => item.id === order.recipeId);
       this.notify(`Encargo listo: ${ITEMS.find(item => item.id === recipe?.result)?.name ?? recipe?.result ?? 'equipo'}. Vuelve al taller para recogerlo.`, 'quest');
     }
+    const player = this.player!;
+    this.world.updateTownGates(dt, player.root.position.x, player.root.position.z);
+    this.world.updateTownLights(save.hour);
     const wholeHour = Math.floor(save.hour);
     if (wholeHour !== this.lastRestockHour) {
       this.lastRestockHour = wholeHour;
       this.rpg.economy.processGlobalRestock(1);
     }
-    const player = this.player!;
     const region = regionAt(player.root.position.x, player.root.position.z);
     this.atmosphere.update({
       dt, hour: save.hour, elapsed: this.gameTime, region,
@@ -1885,7 +1887,14 @@ class Game {
       : relation <= -10
         ? 'No confío en ti... aún. Demuestra tu valor primero.'
         : 'Bienvenido. Este mundo necesita gente capaz de levantarse y seguir caminando.');
-    const text = `${line} ${quests.length ? `Tengo ${quests.length === 1 ? 'un encargo' : quests.length + ' encargos'} para ti.` : 'Hoy no tengo encargos, pero mis servicios siguen abiertos.'}`;
+    const actor = this.npcs.actors.get(id);
+    const occupationLine = npc.id === 'ines_panadera'
+      ? 'El pan sale al alba. Llevo la hornada a la plaza antes de que abran los demás puestos.'
+      : npc.role === 'blacksmith' ? 'Puedo revisar tu equipo o preparar una pieza por encargo.'
+      : npc.role === 'guard' ? 'Patrullamos por turnos. Si ves criaturas cerca de las puertas, avísanos.'
+      : undefined;
+    const activity = actor ? ` Ahora: ${actor.intent.toLowerCase()}.` : '';
+    const text = `${occupationLine ?? line}${activity} ${quests.length ? `Tengo ${quests.length === 1 ? 'un encargo' : quests.length + ' encargos'} para ti.` : 'Hoy no tengo encargos, pero mis servicios siguen abiertos.'}`;
     this.audio.ui();
     const choices: { text: string; onPick?: () => void }[] = [];
     const reconstruction = npc.town && villageReconstructionChoice(npc.town, this.villageRaids, this.rpg.economy, result => {
@@ -1919,7 +1928,7 @@ class Game {
     }
     if (npc.shop?.length || npc.services?.includes('guild')) {
       choices.push({
-        text: npc.shop?.length ? 'Abrir mercado · comprar y vender' : 'Vender botín al gremio',
+        text: npc.id === 'ines_panadera' ? 'Comprar pan y raciones' : npc.shop?.length ? 'Abrir mercado · comprar y vender' : 'Vender botín al gremio',
         onPick: () => {
           this.shopNpcId = npc.id;
           this.openPanel('shop');

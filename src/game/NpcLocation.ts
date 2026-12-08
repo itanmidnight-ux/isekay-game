@@ -1,6 +1,6 @@
 import type { NpcDef } from '../data/types';
 
-export type TownAnchor = 'gate' | 'castle';
+export type TownAnchor = 'gate' | 'castle' | 'bakery';
 export interface NpcRoutinePoints { home: [number, number]; work: [number, number]; }
 
 /** Convierte la rutina local del catálogo a coordenadas globales de su ciudad. */

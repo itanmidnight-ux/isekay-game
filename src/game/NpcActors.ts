@@ -56,7 +56,7 @@ export interface NpcActor {
 export interface NpcActorOptions {
   groundY: (x: number, z: number) => number;
   townOffset?: (townId: string) => [number, number];
-  townAnchor?: (townId: string, anchor: 'gate' | 'castle') => [number, number] | undefined;
+  townAnchor?: (townId: string, anchor: 'gate' | 'castle' | 'bakery') => [number, number] | undefined;
   collides?: (x: number, z: number, radius: number) => boolean;
   villagersPerTown?: number;
 }
@@ -328,6 +328,9 @@ export class NpcActors {
   spawn(def: NpcDef, townOffset?: [number, number]) {
     const [ox, oz] = townOffset ?? this.opts.townOffset?.(def.town) ?? [0, 0];
     const points = npcRoutineWorldPoints(def, [ox, oz], this.opts.townAnchor?.(def.town, 'castle'));
+    const bakery = def.id === 'ines_panadera' ? this.opts.townAnchor?.(def.town, 'bakery') : undefined;
+    const schedule = bakery ? def.schedule.map(entry => entry.place === 'market' ? { ...entry, pos: bakery } : entry) : def.schedule;
+    if (bakery) points.work = [bakery[0] + ox, bakery[1] + oz];
     const x = points.work[0];
     const z = points.work[1];
     const y = this.opts.groundY(x, z);
@@ -465,6 +468,10 @@ export class NpcActors {
     } else if (def.role === 'blacksmith' || def.role === 'alchemist') {
       parts.push(box(0.34, 0.47, 0.035, 0, 1.08, 0.275, 0, 0x6a4938));
       parts.push(box(0.13, 0.13, 0.48, 0.38, 0.91, 0.12, 0.4, 0x747c84));
+    } else if (def.profession === 'cook') {
+      parts.push(box(0.37, 0.50, 0.036, 0, 1.07, 0.283, 0, 0xd1c4a4));
+      parts.push(cyl(0.22, 0.24, 0.07, 10, 0, 1.91, 0, 0xdcd3bc));
+      parts.push(sph(0.10, 0.34, 0.88, 0.14, 0xbf7e35, 8));
     } else if (def.role === 'merchant' || def.role === 'noble') {
       parts.push(box(0.34, 0.26, 0.2, 0.36, 0.78, 0.1, 0.2, 0x7a5a3a));
       parts.push(cyl(0.27, 0.27, 0.045, 12, 0, 1.43, 0, 0xd8b46a));
@@ -545,7 +552,7 @@ export class NpcActors {
     gameplayEntityStore.setAIState(entityId, def.role === 'guard' ? 'patrol' : 'work');
     const actor: NpcActor = {
       entityId, def, group, body, label, proceduralMesh: mesh, proceduralRaceDecor, phase: Math.random() * 6.28, timer: 0, isVillager: false,
-      brain: new NpcBrain(def.role), intent: 'Trabajando', attackCooldown: 0,
+      brain: new NpcBrain(def.role, def.id.startsWith('guardia_real_') ? [] : schedule, [ox, oz], def.profession), intent: 'Trabajando', attackCooldown: 0,
       health: actorMaxHealth, maxHealth: actorMaxHealth, downTimer: 0,
       homePosition: new THREE.Vector3(points.home[0], y, points.home[1]),
       workPosition: new THREE.Vector3(points.work[0], y, points.work[1]),
@@ -666,7 +673,10 @@ export class NpcActors {
         if (actor.def.role === 'guard') void this.attachGuardModel(actor);
         else if (raceAssetForNpc(actor.def)) void this.attachRaceModel(actor);
       }
-      const showGlb = !!actor.glbModel && dist < 36;
+      const atBench = actor.brain.decision.intent === 'work'
+        && (actor.def.role === 'blacksmith' || actor.def.profession === 'cook')
+        && Math.hypot(actor.brain.decision.target.x - oldX, actor.brain.decision.target.z - oldZ) < 0.65;
+      const showGlb = !!actor.glbModel && dist < 36 && !(atBench && dist < 21);
       const showLimbs = !showGlb && dist < 21;
       if (actor.glbModel) actor.glbModel.visible = showGlb;
       if (actor.proceduralMesh) actor.proceduralMesh.visible = !showGlb && !showLimbs;
@@ -759,6 +769,11 @@ export class NpcActors {
         actor.limbs[1].rotation.x = step * -0.34;
         actor.limbs[2].rotation.x = step * -0.52;
         actor.limbs[3].rotation.x = step * 0.34;
+        if (atBench && speed < 0.12) {
+          const motion = (Math.sin(actor.phase * 3.6) + 1) * 0.5;
+          actor.limbs[1].rotation.x = -0.42 - motion * 0.46;
+          actor.limbs[3].rotation.x = -0.48 - motion * (actor.def.role === 'blacksmith' ? 1.36 : 0.48);
+        }
       }
       this.syncActor(
         actor,

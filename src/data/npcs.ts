@@ -64,6 +64,22 @@ export const NPCS: NpcDef[] = [
     profession: 'merchant', professionTier: 2, professionStock: { 'pocion_menor': 12, 'pocion_mana': 8, 'pocion_vida_mayor': 4, 'pocion_resistencia': 6, 'pan_duro': 15, 'racion_viajero': 10, 'manzana': 20, 'carne_asada': 8, 'sopa_caliente': 5, 'hierba_curativa': 15, 'hierba_lunar': 6, 'flor_sangre': 8, 'mineral_hierro': 10, 'cuero': 12, 'tela': 15, 'madera': 20, 'flecha_cazador': 40, 'perno_ballesta': 30 }, restockRate: 12,
   },
   {
+    id: 'ines_panadera', name: 'Inés Molinera', title: 'Panadera de Aldoria', age: 36,
+    race: 'humano', role: 'merchant', town: 'aldoria', home: [-12, 20], work: [-9, 14],
+    personality: 'Madrugadora y atenta con los viajeros.',
+    story: 'Amasa antes del alba y lleva su primera hornada a la plaza.',
+    schedule: [
+      { h0: 5, h1: 8, place: 'work' },
+      { h0: 8, h1: 17, place: 'market', pos: [-9, 12] },
+      { h0: 17, h1: 20, place: 'tavern', pos: [-10, 18] },
+      { h0: 20, h1: 5, place: 'home' },
+    ],
+    appearance: appearance('female', '#bc8a69', '#483126', '#745442', '#90815a'),
+    shop: ['pan_duro', 'racion_viajero'], services: ['shop'], dialogue: 'ines_bakery',
+    relationStart: 3, faction: 'comerciantes', profession: 'cook', professionTier: 1,
+    professionStock: { pan_duro: 18, racion_viajero: 6 }, restockRate: 6,
+  },
+  {
     id: 'vela_alquimista', name: 'Vela Moonbloom', title: 'Alquimista itinerante', age: 34,
     race: 'elfo', role: 'alchemist', personality: 'Curiosa, efímera y siempre calculando el precio de sus mezclas.', story: 'Estudia cómo la memoria se conserva en las flores lunares.', town: 'aldoria', home: [-22, 18], work: [-30, 42],
     schedule: [

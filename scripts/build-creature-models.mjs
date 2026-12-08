@@ -339,6 +339,63 @@ function eagle() {
   return { scene, body, limbs: wings, scale: 1 };
 }
 
+function predator(cat) {
+  const shape = new THREE.SphereGeometry(1, 12, 8);
+  const scene = new THREE.Group();
+  scene.name = cat ? 'NightPanther' : 'CaveBear';
+  const fur = mat(cat ? 0x26232d : 0x594334, 0.96);
+  const muzzle = mat(cat ? 0x39343a : 0x80664f, 0.91);
+  const dark = mat(0x201b1c, 0.79);
+  const claws = mat(cat ? 0x847664 : 0xc1aa87, 0.74);
+  const eye = mat(cat ? 0xc3b76c : 0x77512d, 0.42);
+  fur.name = 'Fur'; muzzle.name = 'Muzzle';
+  const body = new THREE.Group();
+  body.name = 'Body';
+  body.position.y = cat ? 0.83 : 1.13;
+  scene.add(body);
+  addMesh(body, 'Ribcage', shape, fur, [0, 0.025, 0.16], cat ? [0.25, 0.35, 0.62] : [0.55, 0.58, 0.82]);
+  addMesh(body, 'Pelvis', shape, fur, [0, -0.02, -0.44], cat ? [0.25, 0.32, 0.45] : [0.49, 0.48, 0.54]);
+  addMesh(body, 'Shoulders', shape, fur, [0, 0.14, 0.48], cat ? [0.25, 0.29, 0.30] : [0.56, 0.51, 0.43]);
+  addMesh(body, 'Throat', shape, muzzle, [0, -0.09, 0.6], cat ? [0.19, 0.23, 0.34] : [0.34, 0.38, 0.51]);
+
+  const head = new THREE.Group();
+  head.name = 'Head';
+  head.position.set(0, cat ? 0.13 : 0.10, cat ? 0.74 : 0.88);
+  body.add(head);
+  addMesh(head, 'Skull', shape, fur, [0, 0, 0.09], cat ? [0.245, 0.22, 0.23] : [0.37, 0.32, 0.36]);
+  addMesh(head, 'Jaw', shape, muzzle, [0, -0.12, cat ? 0.225 : 0.36], cat ? [0.155, 0.075, 0.15] : [0.24, 0.105, 0.24]);
+  addMesh(head, 'Nose', shape, dark, [0, -0.005, cat ? 0.333 : 0.54], cat ? [0.095, 0.05, 0.067] : [0.155, 0.085, 0.085]);
+  for (const side of [-1, 1]) {
+    addMesh(head, 'Ear fur', shape, fur, [side * (cat ? 0.163 : 0.275), cat ? 0.178 : 0.245, 0.05],
+      cat ? [0.074, 0.092, 0.052] : [0.118, 0.131, 0.075], [0, 0, side * -0.32]);
+    addMesh(head, 'Eye', shape, eye,
+      [side * (cat ? 0.125 : 0.198), cat ? 0.063 : 0.085, cat ? 0.259 : 0.372],
+      cat ? [0.047, 0.026, 0.020] : [0.038, 0.028, 0.022], [0, side * 0.3, 0]);
+  }
+
+  const limbs = [];
+  for (const z of [0.43, -0.47]) for (const side of [-1, 1]) {
+    const leg = new THREE.Group();
+    leg.name = `Leg${z > 0 ? 'F' : 'B'}${side > 0 ? 'R' : 'L'}`;
+    const x = side * (cat ? 0.17 : 0.34);
+    leg.position.set(x, -0.075, z * (cat ? 1 : 1.3));
+    body.add(leg);
+    limbs.push(leg);
+    const length = cat ? 0.34 : 0.45;
+    addMesh(leg, 'Thigh', shape, fur, [0, -length * 0.43, -0.03], cat ? [0.115, 0.245, 0.14] : [0.22, 0.34, 0.24]);
+    between(leg, 'Tapered shin', [0, -length * 0.64, -0.07], [0, -length * 1.88, 0.045], cat ? 0.082 : 0.156, fur);
+    addMesh(leg, 'Broad paw', shape, fur, [0, -length * 1.99, 0.071], cat ? [0.101, 0.074, 0.156] : [0.177, 0.111, 0.231]);
+    for (const toe of [-1, 0, 1]) {
+      addMesh(leg, 'Claw', coneGeo, claws, [toe * (cat ? 0.048 : 0.078), -length * 2.02, cat ? 0.196 : 0.266],
+        cat ? [0.02, 0.06, 0.02] : [0.038, 0.105, 0.038], [Math.PI / 2, 0, 0]);
+    }
+  }
+  const tail = new THREE.Group(); tail.name = 'Tail'; tail.position.set(0, 0.05, cat ? -0.73 : -0.86); body.add(tail);
+  between(tail, 'Tail base', [0, 0, 0], [0, -0.07, cat ? -0.47 : -0.25], cat ? 0.071 : 0.133, fur);
+  if (cat) between(tail, 'Tail tip', [0, -0.07, -0.47], [0.17, 0.12, -0.93], 0.052, fur);
+  return { scene, body, limbs, tail, head, cat, scale: 1 };
+}
+
 function animate(rig, name, duration, tracks) {
   const times = new Float32Array([0, duration * 0.5, duration]);
   const result = [];
@@ -354,6 +411,17 @@ function animate(rig, name, duration, tracks) {
 function clips(rig) {
   const { scene, body, limbs } = rig;
   const moving = limbs.slice(0, limbs.length > 4 ? 8 : 4);
+  if (rig.tail && rig.head) {
+    const gait = (angle) => moving.map((node, i) => [node, 'x', i === 0 || i === 3 ? angle : -angle]);
+    return [
+      animate(rig, 'Idle', rig.cat ? 2.6 : 3.4, [[body, 'x', 0.022], [rig.head, 'y', 0.14], [rig.tail, 'y', 0.2]]),
+      animate(rig, 'Walk', 0.89, [...gait(0.32), [rig.tail, 'y', 0.16]]),
+      animate(rig, 'Run', rig.cat ? 0.46 : 0.61, [...gait(0.63), [body, 'x', 0.08]]),
+      animate(rig, 'Attack', 0.72, [[rig.head, 'x', 0.28], [moving[0], 'x', -0.92], [body, 'x', -0.20]]),
+      animate(rig, 'Hit', 0.32, [[body, 'z', -0.16], [rig.head, 'y', 0.18]]),
+      animate(rig, 'Death', 0.95, [[scene, 'z', -Math.PI / 2]]),
+    ];
+  }
   return [
     animate(rig, 'Idle', 2.4, [[body, 'x', 0.025]]),
     animate(rig, 'Walk', 0.8, moving.map((node, i) => [node, 'x', i % 2 ? -0.38 : 0.38])),
@@ -378,6 +446,8 @@ const specs = [
   ['DemonLord', demonLord(), 16000],
   ['WildBoar', boar(), 6000],
   ['StormEagle', eagle(), 7000],
+  ['CaveBear', predator(false), 5200],
+  ['NightPanther', predator(true), 5200],
 ];
 const exporter = new GLTFExporter();
 const manifest = {
