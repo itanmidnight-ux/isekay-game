@@ -293,6 +293,17 @@ try {
   await visitHome([-141.7, 0, -282], -Math.PI / 2, 'Casa de la tejedora', 'lino-home');
   results.villageHome = true;
 
+  await loadAt([86, 0, 19.5], Math.PI / 2, 30);
+  await waitFor(`${interactLabel} === 'Hablar con Maela del Camino'`);
+  await takeShot('caravan');
+  await touchInteract();
+  await waitFor(`document.body.innerText.includes('Ayudar con la entrega')`);
+  await evaluate(`[...document.querySelectorAll('.mui-dialogue button')].find(b => b.textContent.startsWith('Viajar')).click()`);
+  await waitFor(`${interactLabel} === 'Bajar de la caravana'`);
+  await touchInteract();
+  await waitFor(`${interactLabel} === 'Hablar con Maela del Camino'`);
+  results.caravanBoarding = true;
+
   await loadAt([230, 0, -188.2], Math.PI);
   await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`);
   results.dungeonEntranceLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
@@ -316,7 +327,7 @@ try {
   results.dungeonExited = true;
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
-  if (!results.castConsumesMana || !results.skillPickerHidesCombat || !results.mapHidesCombat || !results.pauseHidesCombat || !results.pauseFreezesClock || !results.inventoryHidesCombat || !results.escapeRestoresCombat || !results.rotatePromptHidesCombat || !results.dialogueHidesCombat || !results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.avatarRotates || !results.capitalHome || !results.villageHome || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  if (!results.caravanBoarding || !results.castConsumesMana || !results.skillPickerHidesCombat || !results.mapHidesCombat || !results.pauseHidesCombat || !results.pauseFreezesClock || !results.inventoryHidesCombat || !results.escapeRestoresCombat || !results.rotatePromptHidesCombat || !results.dialogueHidesCombat || !results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.avatarRotates || !results.capitalHome || !results.villageHome || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;

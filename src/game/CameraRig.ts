@@ -25,6 +25,7 @@ export interface CameraRigOptions {
   collides?(x: number, z: number, radius: number): boolean;
   /** Posición del jugador (cabeza). */
   playerPosition(): THREE.Vector3;
+  playerEyeHeight?(): number;
   /** Rotación Y actual del jugador. */
   playerRotation(): number;
   /** Fija la rotación del cuerpo del jugador (para auto-orientarse al atacar). */
@@ -211,7 +212,7 @@ export class CameraRig {
     // ---- PRIMERA PERSONA --------------------------------------------------
     if (this.mode === 'first') {
       const head = this.tmpA.copy(this.opts.playerPosition());
-      head.y += 1.63;
+      head.y += this.opts.playerEyeHeight?.() ?? 1.63;
       cam.position.lerp(head, 1 - Math.exp(-30 * dt));
       // Rotación directa (sin lookAt) para que el apuntado sea inmediato.
       cam.rotation.order = 'YXZ';
@@ -287,7 +288,7 @@ export class CameraRig {
     focus.y += this.focusHeight;
     if (this.mode === 'first') {
       const head = playerPos.clone();
-      head.y += 1.63;
+      head.y += this.opts.playerEyeHeight?.() ?? 1.63;
       this.opts.camera.position.copy(head);
       this.opts.camera.rotation.order = 'YXZ';
       this.opts.camera.rotation.set(-this.pitch, this.yaw, 0, 'YXZ');

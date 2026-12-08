@@ -15,6 +15,7 @@ const signed = join(stagingRoot, 'signed.apk');
 const aligned = join(stagingRoot, 'aligned.apk');
 const signingDir = join(android, 'signing');
 const keystore = join(signingDir, 'isekai-demo.keystore');
+const previousApk = process.env.ISEKAI_PREVIOUS_APK;
 const password = process.env.ISEKAI_APK_KEY_PASSWORD || 'isekai-demo-local-only';
 
 function run(command, args, options = {}) {
@@ -77,7 +78,17 @@ async function validateApkEntries(apkPath) {
     const nameLength = apk.readUInt16LE(cursor + 28);
     const extraLength = apk.readUInt16LE(cursor + 30);
     const commentLength = apk.readUInt16LE(cursor + 32);
-    entries.add(apk.toString('utf8', cursor + 46, cursor + 46 + nameLength));
+    const name = apk.toString('utf8', cursor + 46, cursor + 46 + nameLength);
+    if (entries.has(name)) throw new Error(`Recurso duplicado en el APK: ${name}`);
+    entries.add(name);
+    if (name === 'resources.arsc') {
+      const local = apk.readUInt32LE(cursor + 42);
+      if (apk.readUInt32LE(local) !== 0x04034b50) throw new Error('Cabecera ZIP inválida para resources.arsc.');
+      const start = local + 30 + apk.readUInt16LE(local + 26) + apk.readUInt16LE(local + 28);
+      if (apk.readUInt16LE(cursor + 10) !== 0 || apk.readUInt16LE(local + 8) !== 0 || start % 4 !== 0) {
+        throw new Error('Android requiere resources.arsc sin comprimir y alineado a cuatro bytes.');
+      }
+    }
     cursor += 46 + nameLength + extraLength + commentLength;
   }
   for (const required of ['AndroidManifest.xml', 'classes.dex', 'resources.arsc', 'assets/index.html']) {
@@ -123,22 +134,25 @@ async function compileAndroidHost() {
   run(d8, ['--lib', platform, '--min-api', app.minSdk, '--output', staging,
     join(classes, 'com', 'buddyapps', 'isekai', 'MainActivity.class')]);
   run('unzip', ['-q', resourceApk, '-d', staging]);
-  return { apksigner, zipalign };
+  return { aapt2, apksigner, zipalign };
 }
 
 try {
   await mkdir(staging, { recursive: true });
   await mkdir(signingDir, { recursive: true });
-  const { apksigner, zipalign } = await compileAndroidHost();
+  const { aapt2, apksigner, zipalign } = await compileAndroidHost();
   await mkdir(join(staging, 'assets'));
   await copyFile(join(root, 'dist', 'index.html'), join(staging, 'assets', 'index.html'));
+  await copyFile(join(root, 'dist', 'manifest.webmanifest'), join(staging, 'assets', 'manifest.webmanifest'));
   await copyAuthoredExports(join(root, 'assets'));
   await copyFile(join(root, 'assets', 'Creatures', 'asset-manifest.json'), join(staging, 'assets', 'Creatures', 'asset-manifest.json'));
   await validateAndroidPayload(staging);
 
-  run('zip', ['-q', '-X', '-9', '-r', unsigned, '.'], { cwd: staging });
+  run('zip', ['-q', '-X', '-9', '-r', unsigned, '.', '-x', 'resources.arsc'], { cwd: staging });
+  run('zip', ['-q', '-X', '-0', unsigned, 'resources.arsc'], { cwd: staging });
   try { await stat(keystore); }
-  catch {
+  catch (error) {
+    if (error.code !== 'ENOENT' || previousApk) throw error;
     run('keytool', [
       '-genkeypair', '-keystore', keystore, '-storepass', password, '-keypass', password,
       '-alias', 'isekai-demo', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
@@ -153,7 +167,21 @@ try {
     '--out', signed, aligned,
   ], { env: { ...process.env, ISEKAI_APK_SIGNING_PASSWORD: password } });
   run(apksigner, ['verify', '--verbose', signed]);
+  run(zipalign, ['-c', '-p', '4', signed]);
   run('unzip', ['-tq', signed]);
+  const badging = execFileSync(aapt2, ['dump', 'badging', signed], { encoding: 'utf8' });
+  if (!badging.includes("package: name='com.buddyapps.isekai'") ||
+      !badging.includes("launchable-activity: name='com.buddyapps.isekai.MainActivity'")) {
+    throw new Error('El APK no declara el paquete y la actividad de inicio esperados.');
+  }
+  if (previousApk) {
+    const certificate = path => execFileSync(apksigner, ['verify', '--print-certs', path], { encoding: 'utf8' })
+      .match(/^Signer #1 certificate SHA-256 digest: ([a-f0-9]+)$/m)?.[1];
+    const previousCertificate = certificate(previousApk);
+    if (!previousCertificate || certificate(signed) !== previousCertificate) {
+      throw new Error('La firma no coincide con el APK publicado. Android rechazaría la actualización.');
+    }
+  }
   await validateApkEntries(signed);
 
   const pending = `${output}.tmp`;

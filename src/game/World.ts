@@ -1,3 +1,4 @@
+import { CARAVAN_ROUTES } from '../data/caravanRoutes';
 import { ALDORIA_SETTLEMENTS } from '../data/aldoriaSettlements';
 import type { MobileMapTerrain } from '../ui/mobile/types';
 import * as THREE from 'three';
@@ -50,6 +51,8 @@ export interface BridgeData {
   end: THREE.Vector3;
   colliders: { x: number; z: number; hw: number; hd: number }[];
 }
+
+const MOUNTAIN_RANGES = REGIONS.filter(region => region.biome === 'mountain');
 
 const TOWN_CENTERS = new Map<string, { x: number; z: number; radius: number; regionId: string; plateau?: number }>();
 for (const r of REGIONS) {
@@ -384,6 +387,11 @@ export class World {
       this.roadSegments.push({ a: new THREE.Vector2(nearest.x, nearest.z), b: new THREE.Vector2(x, z) });
       network.push(TOWN_CENTERS.get(place.id)!);
     }
+    for (const route of CARAVAN_ROUTES) {
+      for (let i = 1; i < route.stops.length; i++) {
+        this.roadSegments.push({ a: new THREE.Vector2(...route.stops[i - 1]), b: new THREE.Vector2(...route.stops[i]) });
+      }
+    }
     // Add secondary roads between nearby towns
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {
@@ -429,7 +437,7 @@ export class World {
     const detail = fbm(x * 0.028, z * 0.028, 3, 41) * 1.5;
     let h = base + detail;
     
-    if (r.biome === 'mountain') h += this.mountainElevation(x, z, r.center[0], r.center[1], r.radius);
+    h += this.mountainElevation(x, z);
     if (r.biome === 'desert') h += fbm(x * 0.013, z * 0.013, 3, 90) * 8;
     if (r.biome === 'snow') h += Math.max(0, fbm(x * 0.01, z * 0.01, 4, 61)) * 16;
     if (r.biome === 'volcanic') h += Math.max(0, fbm(x * 0.011, z * 0.011, 4, 31)) * 19;
@@ -456,20 +464,26 @@ export class World {
 
   private plateauHeight(x: number, z: number, r: ReturnType<typeof regionAt>) {
     let h = fbm(x * 0.006, z * 0.006, 4, 17) * 7;
-    if (r.biome === 'mountain') h += this.mountainElevation(x, z, r.center[0], r.center[1], r.radius);
+    h += this.mountainElevation(x, z);
     if (r.biome === 'desert') h += fbm(x * 0.013, z * 0.013, 3, 90) * 8;
     if (r.biome === 'snow') h += Math.max(0, fbm(x * 0.01, z * 0.01, 4, 61)) * 16;
     if (r.biome === 'volcanic') h += Math.max(0, fbm(x * 0.011, z * 0.011, 4, 31)) * 19;
     return h;
   }
 
-  private mountainElevation(x: number, z: number, cx: number, cz: number, radius: number) {
-    const distance = Math.hypot(x - cx, z - cz);
-    const influence = THREE.MathUtils.smoothstep(1.24 - distance / radius, 0, 0.52);
-    if (influence <= 0) return 0;
-    const broad = Math.max(0, fbm(x * 0.0022, z * 0.0022, 4, 182));
-    const ridges = ridged(x * 0.0036, z * 0.0036, 5, 72);
-    return influence * (18 + broad * 42 + ridges * 150);
+  private mountainElevation(x: number, z: number) {
+    let elevation = 0;
+    for (const range of MOUNTAIN_RANGES) {
+      const [cx, cz] = range.center;
+      const distance = Math.hypot(x - cx, z - cz);
+      const foothill = 1 - THREE.MathUtils.smoothstep(distance / range.radius, 0.22, 1.12);
+      if (foothill <= 0) continue;
+      const rock = ridged(x * 0.0036, z * 0.0036, 5, 72);
+      const broad = Math.max(0, fbm(x * 0.0022, z * 0.0022, 4, 182));
+      const crest = range.id === 'cordillera_bruma' ? 405 : range.id === 'montanas_dragon' ? 330 : 225;
+      elevation = Math.max(elevation, foothill * (18 + broad * 55 + rock * 100 + crest * foothill));
+    }
+    return elevation;
   }
 
   update(playerX: number, playerZ: number) {
@@ -618,6 +632,7 @@ export class World {
     const col = new THREE.Color(region.color);
     const accent = new THREE.Color(region.accent);
     const rockCol = new THREE.Color(0x6b6f76);
+    const alpineSnow = new THREE.Color(0xd6e1e7);
     const roadCol = new THREE.Color(0x8a7a5c);
     const waterCol = new THREE.Color(0x1a3a5a);
     const tmp = new THREE.Color();
@@ -651,6 +666,8 @@ export class World {
           tmp.copy(col).lerp(accent, clamp((y + 6) / 40, 0, 1) * 0.55);
           tmp.lerp(rockCol, clamp(slope * 1.3, 0, 0.75));
           tmp.offsetHSL(0, 0, (noise - 0.5) * 0.09);
+          const snowline = THREE.MathUtils.smoothstep(y + noise * 18, 195, 280);
+          tmp.lerp(alpineSnow, snowline * (1 - slope * 0.52));
           tmp.lerp(roadCol, road * 0.85);
         }
         for (let k = 0; k < 6; k++) colors.push(tmp.r, tmp.g, tmp.b);
@@ -705,7 +722,7 @@ export class World {
           : broadTree(5 + rng() * 6, region.biome === 'swamp' ? 0x3b5138 : 0x527943, 0x6a4a34, detailedTrees, detailRng);
         if (region.biome === 'swamp' && rng() < 0.25) pieces = deadTree(4 + rng() * 5, 0x403b37);
       } else if (region.biome === 'mountain' || region.biome === 'snow') {
-        pieces = rng() < 0.55
+        pieces = rng() < 0.55 && py < 170
           ? pineTree(5 + rng() * 6, region.biome === 'snow' ? 0x6b8790 : 0x365047, 0x5a4030, detailedTrees, detailRng)
           : rock(0.8 + rng() * 2.4, region.biome === 'snow' ? 0xbccbd2 : 0x686b70, detailRng);
       } else if (region.biome === 'desert') {

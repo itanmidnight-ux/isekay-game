@@ -1,3 +1,5 @@
+import { CARAVAN_ROUTES } from '../src/data/caravanRoutes.ts';
+import { caravanSample } from '../src/game/Caravans.ts';
 import { sweepMovement } from '../src/core/SweptMovement.ts';
 import assert from 'node:assert/strict';
 import { GameLoop } from '../src/core/GameLoop.ts';
@@ -372,6 +374,17 @@ const lake = waterPlane(40, 0x335577);
 assert.equal(lake.material, river.material, 'water shares materials by color');
 assert.ok(lake.geometry instanceof THREE.CircleGeometry, 'lake follows its circular shoreline');
 
+for (const route of CARAVAN_ROUTES) {
+  const start = caravanSample(route, 0);
+  const moving = caravanSample(route, 12);
+  assert.deepEqual([start.x, start.z, start.waiting, start.origin], [...route.stops[0], true, 0]);
+  assert.equal(moving.waiting, false);
+  assert.ok(Math.abs(moving.distance - 20.25) < 0.001);
+  const distance = route.stops.slice(1).reduce((sum, [x, z], i) =>
+    sum + Math.hypot(x - route.stops[i][0], z - route.stops[i][1]), 0);
+  const arrival = caravanSample(route, 8 + distance / 4.5);
+  assert.deepEqual([arrival.x, arrival.z, arrival.waiting, arrival.origin], [...route.stops.at(-1), true, 1]);
+}
 const aldoriaTowns = POIS.filter(poi => poi.region === 'aldoria' && poi.kind === 'town');
 assert.equal(aldoriaTowns.length, 24);
 assert.equal(aldoriaTowns.filter(poi => Town.specById(poi.id === 'aldoria_capital' ? 'aldoria' : poi.id)?.walled).length, 4);

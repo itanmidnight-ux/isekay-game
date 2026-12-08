@@ -1,3 +1,4 @@
+import { Caravans } from './game/Caravans';
 import { buildSkyReflections } from './render/SkyReflections';
 import { sweepMovement } from './core/SweptMovement';
 import { DoorPanel } from './world/DoorPanel';
@@ -122,6 +123,7 @@ class Game {
   private previousCameraQuaternion = new THREE.Quaternion();
   private currentCameraQuaternion = new THREE.Quaternion();
   gameTime = 0;
+  private caravans?: Caravans;
   lastRaidAt = 0;
   private villageRaids = new VillageRaidManager();
   private homeStorage = new HomeStorageSystem();
@@ -304,6 +306,7 @@ class Game {
       groundHeight: (x, z) => this.groundAt(x, z),
       collides: (x, z, radius) => this.collisionAt(x, z, radius),
       playerPosition: () => this.player?.root.position ?? new THREE.Vector3(),
+      playerEyeHeight: () => 1.63 * (this.player?.root.scale.y ?? 1),
       playerRotation: () => this.player?.root.rotation.y ?? 0,
       setPlayerRotation: (angle) => { if (this.player) this.player.root.rotation.y = angle; },
     });
@@ -398,6 +401,7 @@ class Game {
     for (const place of this.world.towns.values()) {
       this.npcs.spawnVillagers(place.instance.id, place.instance.wander, place.radius > 45 ? 5 : 3);
     }
+    this.caravans = new Caravans(this.world.group, id => this.npcs.cloneForInterior(id));
     // Vida ambiental: animales, aves y vecinos que pasean.
     this.life = new AmbientLife(this.scene, {
       groundY: (x, z) => this.world.height(x, z),
@@ -665,6 +669,7 @@ class Game {
     this.mobile?.closePanel();
     this.mobile?.hideDialogue();
     this.pendingStrike = this.queuedAttack = undefined;
+    if (this.caravans) this.caravans.passenger = undefined;
     this.npcs.setParty(this.playerSave.companions ?? []);
     if (this.player) {
       this.scene.remove(this.player.root);
@@ -835,8 +840,19 @@ class Game {
     this.updateClock(dt);
     this.mining.update(this.gameTime);
     if (this.interiors?.current) this.interiors.update(dt);
-    this.handleMovement(dt);
-    this.handleActions(dt);
+    if (!this.dungeon && !this.interiors.current) {
+      this.caravans?.update(this.gameTime, this.exteriorGround, p.root.position);
+    }
+    if (this.caravans?.passenger) {
+      this.updateCaravanPassenger();
+      if (this.input.consume('menu')) this.openPanel('pause');
+      else if (this.input.consume('map')) this.openPanel('map');
+      if (this.input.consume('interact') && this.caravans.passenger) this.disembarkCaravan(false);
+      this.input.clearPresses();
+    } else {
+      this.handleMovement(dt);
+      this.handleActions(dt);
+    }
     this.combat.update(dt, {
       position: () => p.root.position,
       crit: save.stats.per + save.stats.luk,
@@ -892,6 +908,10 @@ class Game {
   /** Suelo activo: mundo exterior o sala actual. */
   groundAt(x: number, z: number) {
     if (this.dungeon || this.interiors.current) return 0;
+    return this.exteriorGround(x, z);
+  }
+
+  private readonly exteriorGround = (x: number, z: number) => {
     const terrain = this.world.height(x, z);
     const bridge = this.world.getBridgeAt(x, z);
     return bridge ? Math.max(terrain, bridge.start.y) : terrain;
@@ -957,7 +977,15 @@ class Game {
     return hasNpcLineOfSight(from.x, from.z, to.x, to.z, (x, z, radius) => this.collisionAt(x, z, radius));
   }
 
-  private readonly playerCollision = (x: number, z: number, radius: number) => this.collisionAt(x, z, radius);
+  private readonly playerCollision = (x: number, z: number, radius: number) => {
+    if (this.collisionAt(x, z, radius)) return true;
+    const player = this.player;
+    if (!player || this.dungeon || this.interiors.current) return false;
+    if (this.caravans?.collides(x, z, radius)) return true;
+    const distance = Math.hypot(x - player.root.position.x, z - player.root.position.z);
+    const step = this.groundAt(x, z) - player.root.position.y;
+    return step > (player.runtime.grounded ? Math.max(0.23, distance * 0.92) : 0.22);
+  };
 
   handleMovement(dt: number) {
     const p = this.player!;
@@ -984,7 +1012,8 @@ class Game {
       const blocking = !this.mobile?.controlsBlocked && this.input.isDown('block') && p.runtime.stamina > 0;
       const locomotion = locomotionProfile(this.input.isDown('sprint'), blocking, p.runtime.stamina);
       const sprint = locomotion.sprinting;
-      const speed = locomotion.speed * (p.runtime.slowTimer > 0 ? p.runtime.slowFactor : 1);
+      const speed = locomotion.speed * THREE.MathUtils.clamp(len, 0, 1) *
+        (p.runtime.slowTimer > 0 ? p.runtime.slowFactor : 1);
       const position = p.root.position;
       const [x, z] = sweepMovement(position.x, position.z, dir.x * speed * dt, dir.z * speed * dt, 0.45, this.playerCollision, true);
       const dx = x - position.x, dz = z - position.z;
@@ -1006,6 +1035,7 @@ class Game {
       if (!this.input.isDown('block')) p.runtime.stamina = Math.min(100, p.runtime.stamina + dt * 12);
     }
     const ground = this.groundAt(p.root.position.x, p.root.position.z);
+    if (p.runtime.grounded && p.root.position.y - ground > 0.28) p.runtime.grounded = false;
     if (this.input.consume('jump') && p.runtime.grounded && !controlsBlocked) {
       p.runtime.vy = 7.5; p.runtime.grounded = false; this.audio.jump();
     }
@@ -1370,6 +1400,10 @@ class Game {
   updateInteraction() {
     this.interactTarget = undefined;
     const p = this.player!;
+    if (this.caravans?.passenger) {
+      this.interactTarget = { label: 'Bajar de la caravana', action: () => this.disembarkCaravan(false) };
+      return;
+    }
     if (this.interiors?.current) {
       const exitRadius = this.interiors.current.kind === 'house' ? 1.15 : 3.2;
       if (p.root.position.distanceToSquared(this.interiors.exitPosition) < exitRadius ** 2) {
@@ -1460,6 +1494,11 @@ class Game {
       }
       return;
     }
+    const caravan = this.caravans?.nearby(p.root.position);
+    if (caravan) {
+      this.interactTarget = { label: 'Hablar con ' + caravan.route.driver, action: () => this.openCaravan(caravan) };
+      return;
+    }
     const actor = this.npcs.nearest(p.root.position.x, p.root.position.z, 3.6);
     if (actor) {
       this.interactTarget = { label: `Hablar con ${actor.def.name}`, action: () => this.talkNpc(actor.def.id) };
@@ -1489,6 +1528,73 @@ class Game {
 
   doInteract() {
     if (this.interactTarget) this.interactTarget.action();
+  }
+
+  private openCaravan(entry: Caravans['entries'][number]) {
+    const destination = 1 - entry.sample.origin;
+    const town = entry.route.towns[destination];
+    const board = (cargo: boolean) => {
+      if (!this.player || !this.caravans || this.caravans.nearby(this.player.root.position) !== entry ||
+          this.caravans.passenger || !entry.sample.waiting) return;
+      if (!cargo && !this.rpg.economy.spendGold(4)) {
+        this.notify('El pasaje cuesta 4 monedas.', 'warn');
+        return;
+      }
+      this.caravans.passenger = { id: entry.route.id, destination, cargo };
+      this.pendingStrike = this.queuedAttack = undefined;
+      this.player.runtime.velocity.set(0, 0, 0);
+      this.player.runtime.vy = 0;
+      this.player.runtime.grounded = true;
+      this.mobile?.hideDialogue();
+      this.syncInventory();
+      this.notify(`Subiste a la caravana hacia ${town}.`, 'info');
+    };
+    this.mobile?.setDialogue(entry.route.driver, entry.sample.waiting
+      ? `Llevo ${entry.route.cargo} a ${town}. Puedes viajar o ayudarme con la entrega.`
+      : `Voy hacia ${town} con ${entry.route.cargo}. Puedes subir en la próxima parada.`, [
+      ...(entry.sample.waiting ? [
+        { text: 'Viajar · 4 monedas', onPick: () => board(false) },
+        { text: 'Ayudar con la entrega · 8 monedas al llegar', onPick: () => board(true) },
+      ] : []),
+      { text: 'Hasta luego', onPick: () => this.mobile?.hideDialogue() },
+    ]);
+  }
+
+  private updateCaravanPassenger() {
+    const rider = this.caravans?.passenger;
+    const entry = this.caravans?.entries.find(item => item.route.id === rider?.id);
+    const p = this.player;
+    if (!rider || !p || !entry) return;
+    p.root.position.copy(entry.cart.position);
+    p.root.position.y += 0.82;
+    this.playerSave!.position = entry.cart.position.toArray();
+    if (entry.sample.waiting && entry.sample.origin === rider.destination) this.disembarkCaravan(true);
+  }
+
+  private disembarkCaravan(arrived: boolean) {
+    const rider = this.caravans?.passenger;
+    const entry = this.caravans?.entries.find(item => item.route.id === rider?.id);
+    const p = this.player;
+    if (!rider || !p || !entry || !this.caravans) return;
+    this.caravans.passenger = undefined;
+    const { x, z, yaw } = entry.sample;
+    const offsets = [1.85, -1.85];
+    const side = offsets.find(offset => {
+      const sx = x + Math.cos(yaw) * offset;
+      const sz = z - Math.sin(yaw) * offset;
+      return !this.world.collide(sx, sz, 0.45) && (!this.world.getWaterBodyAt(sx, sz) || this.world.getBridgeAt(sx, sz));
+    }) ?? 0;
+    const sx = x + Math.cos(yaw) * side, sz = z - Math.sin(yaw) * side;
+    p.root.position.set(sx, this.exteriorGround(sx, sz), sz);
+    this.rig.snap(p.root.position);
+    this.playerSave!.position = p.root.position.toArray();
+    if (arrived && rider.cargo) {
+      this.rpg.economy.addGold(8);
+      this.jobs.award('gathering', 5);
+      this.syncInventory();
+      this.notify('Mercancía entregada · 8 monedas', 'good');
+    }
+    if (arrived) void this.saveGame(true);
   }
 
   enterBuilding(buildingId: string) {
@@ -2350,6 +2456,7 @@ class Game {
   }
 
   playerDeath() {
+    if (this.caravans) this.caravans.passenger = undefined;
     const save = this.playerSave!;
     save.deaths++;
     if (this.dungeon?.checkpointActivated && this.player) {
