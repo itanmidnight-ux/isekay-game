@@ -421,12 +421,30 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
   facadeBox(parts, 0.07, 0.35, 0.28, lanternOffset + 0.14, lanternY, 0.2, metal, doorFacade);
   facadeBox(glowParts, 0.23, 0.29, 0.22, lanternOffset, lanternY, 0.2, 0xffffff, doorFacade);
 
-  // Cubos, barril y jardinera junto al zócalo.
   const propOffset = Math.min(w * 0.34, w / 2 - 0.65);
-  facadeBox(parts, 0.62, 0.58, 0.58, propOffset, 0.3, 0.62, stWood(roof), doorFacade);
-  facadeBox(parts, 0.48, 0.42, 0.48, propOffset + 0.12, 0.78, 0.58, stWoodDark(roof), doorFacade);
-  facadeBox(parts, 0.62, 0.48, 0.62, -propOffset, 0.25, 0.62, foundation, doorFacade);
-  facadeBox(parts, 0.5, 0.16, 0.5, -propOffset, 0.55, 0.62, 0x4d7f4a, doorFacade);
+  const barrelX = doorCx + Math.cos(doorRot) * propOffset + doorNx * 0.62;
+  const barrelZ = doorCz - Math.sin(doorRot) * propOffset + doorNz * 0.62;
+  const profile = [[0, 0], [0.22, 0], [0.26, 0.07], [0.3, 0.28], [0.28, 0.5],
+    [0.245, 0.6], [0.222, 0.6], [0.222, 0.56], [0, 0.56]]
+    .map(([radius, y]) => new THREE.Vector2(radius, y));
+  parts.push({ geo: transform(new THREE.LatheGeometry(profile, 12), barrelX, 0, barrelZ, 0, doorRot, 0), color: stWood(roof) });
+  for (const [height, radius] of [[0.09, 0.267], [0.46, 0.286]]) {
+    parts.push({ geo: transform(new THREE.TorusGeometry(radius, 0.016, 4, 12), barrelX, height, barrelZ, Math.PI / 2, 0, doorRot), color: metal });
+  }
+  for (const side of [-1, 1]) {
+    facadeBox(parts, 0.62, 0.38, 0.065, -propOffset, 0.2, 0.62 + side * 0.26, stWood(roof), doorFacade);
+    facadeBox(parts, 0.065, 0.38, 0.52, -propOffset + side * 0.28, 0.2, 0.62, stWoodDark(roof), doorFacade);
+  }
+  facadeBox(parts, 0.52, 0.09, 0.48, -propOffset, 0.31, 0.62, 0x392d25, doorFacade);
+  const planterX = doorCx - Math.cos(doorRot) * propOffset + doorNx * 0.62;
+  const planterZ = doorCz + Math.sin(doorRot) * propOffset + doorNz * 0.62;
+  for (const [index, color] of [0xbac2e4, 0xe6ceb0].entries()) {
+    for (const part of flower(color)) {
+      part.geo.scale(0.58, 0.58, 0.58);
+      part.geo.translate(planterX + (index - 0.5) * 0.23, 0.36, planterZ);
+      parts.push(part);
+    }
+  }
 
   // Tejado a dos aguas: dos losas inclinadas, cumbrera, alero y hastiales.
   const rh = Math.max(1.7, w * 0.42);
@@ -478,7 +496,9 @@ export function house(w: number, d: number, h: number, wall: number, roof: numbe
   door.rotation.y = doorRot;
   group.add(door);
 
-  colliders.push({ x: 0, z: 0, hw: w / 2, hd: d / 2 });
+  colliders.push({ x: 0, z: 0, hw: w / 2, hd: d / 2 },
+    { x: barrelX, z: barrelZ, hw: 0.3, hd: 0.3 },
+    { x: planterX, z: planterZ, hw: 0.31, hd: 0.31 });
   return { group, colliders, door };
 }
 

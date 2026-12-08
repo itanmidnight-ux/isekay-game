@@ -67,7 +67,7 @@ import { getDetailTexture } from '../src/render/Materials.ts';
 import { creatureAssetForEnemyId, raceAssetForNpc } from '../src/loaders/CreatureAssets.ts';
 import { disposeTintedGLBMaterials, tintGLBModel } from '../src/loaders/GLBLoader.ts';
 import * as THREE from 'three';
-import { bridgeGroup, dungeonEntrance, pineTree, broadTree, riverSegment, waterPlane } from '../src/world/Build.ts';
+import { bridgeGroup, dungeonEntrance, house, pineTree, broadTree, riverSegment, waterPlane } from '../src/world/Build.ts';
 import { advanceWorldClock, REAL_SECONDS_PER_GAME_HOUR, solarLightState, weatherAt } from '../src/game/Atmosphere.ts';
 import { ENEMY_GLB_REGISTRY } from '../src/loaders/EnemyGLBRegistry.ts';
 import { access } from 'node:fs/promises';
@@ -361,6 +361,17 @@ function assertPbrMeshes(group, label) {
 }
 
 for (const style of ['wood', 'stone', 'rope']) assertPbrMeshes(bridgeGroup(16, 4, style), style);
+for (const doorSide of [-2, -1, 1, 2]) {
+  const building = house(7, 6, 4, 0xbd9a77, 0x52473b, { doorSide });
+  assertPbrMeshes(building.group, `house facade ${doorSide}`);
+  assert.equal(building.colliders.length, 3);
+  for (const prop of building.colliders.slice(1)) {
+    const front = Math.abs(doorSide) === 1 ? prop.x : prop.z;
+    const lateral = Math.abs(doorSide) === 1 ? prop.z : prop.x;
+    assert.ok(Math.sign(doorSide) * front > (Math.abs(doorSide) === 1 ? 3.5 : 3));
+    assert.ok(Math.abs(lateral) > 1);
+  }
+}
 assertPbrMeshes(createDoorFromBuilding('test', new THREE.Vector3(), 0).doorMesh, 'fallback door');
 const dungeonMaterialScene = new THREE.Scene();
 for (const definition of Object.values(DUNGEONS)) {
