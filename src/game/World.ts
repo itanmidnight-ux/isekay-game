@@ -451,11 +451,13 @@ export class World {
     for (const town of TOWN_CENTERS.values()) {
       const dx = x - town.x, dz = z - town.z;
       const d = Math.hypot(dx, dz);
-      if (d < town.radius + 14) {
-        const t = 1 - clamp((d - town.radius * 0.55) / (town.radius * 0.7), 0, 1);
+      if (d <= town.radius + 24) {
         if (town.plateau === undefined) {
           town.plateau = this.plateauHeight(town.x, town.z, regionAt(town.x, town.z));
         }
+        // The urban mesh is flat. Keep feet on it across the district and blend into open terrain outside it.
+        if (d <= town.radius) return town.plateau;
+        const t = 1 - THREE.MathUtils.smoothstep(d, town.radius, town.radius + 24);
         h = THREE.MathUtils.lerp(h, town.plateau, t);
       }
     }

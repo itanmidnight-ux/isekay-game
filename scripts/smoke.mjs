@@ -293,7 +293,7 @@ try {
   await visitHome([-141.7, 0, -282], -Math.PI / 2, 'Casa de la tejedora', 'lino-home');
   results.villageHome = true;
 
-  await loadAt([86, 0, 19.5], Math.PI / 2, 30);
+  await loadAt([86, 0, 22], Math.PI, 30);
   await waitFor(`${interactLabel} === 'Hablar con Maela del Camino'`);
   await takeShot('caravan');
   await touchInteract();
