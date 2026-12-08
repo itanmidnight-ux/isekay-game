@@ -76,5 +76,5 @@ Auditoría Aldoria Alto: 2,86 FPS en llvmpipe, 1.409 llamadas, 87 primitivas y 8
 de material incompletos. El criterio global de la fase sigue abierto.
 
 Fase 2: 15 centros regionales muestreados sin fallos PBR de superficie; el cielo usa shader.
-APK 1.21 firmado: 790,24 MB. Validación estricta aprobada con 114 mapas PBR 4K y móviles (782,62 MB).
+APK 1.22 firmado: 790,24 MB. Validación estricta aprobada con 114 mapas PBR 4K y móviles (782,62 MB).
 Avance parcial: HUD y pausa con iconos, embestidas progresivas y araña 3D articulada. Aldoria Medio: 973 llamadas en llvmpipe; Android físico pendiente.

@@ -228,6 +228,10 @@ try {
   await waitFor(`document.querySelectorAll('.mui-menu-icon').length === 14 &&
     [...document.querySelectorAll('.mui-menu-icon')].every(button =>
       button.querySelector('svg') && button.getAttribute('aria-label') && !button.textContent.trim())`);
+  await waitFor(`[...document.querySelectorAll('.mui-menu-icon')].every(button => {
+    const { width, height } = button.getBoundingClientRect();
+    return width >= 48 && Math.abs(width - height) < 1 && parseFloat(getComputedStyle(button).borderTopWidth) > 0;
+  })`);
   await evaluate(`[...document.querySelectorAll('.mui-sheet button')].find(b => b.getAttribute('aria-label') === 'Guardar partida').click()`);
   await waitFor(`document.body.innerText.includes('Partida guardada en ranura 1')`);
   results.saved = true;
