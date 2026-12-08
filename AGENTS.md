@@ -75,6 +75,6 @@ terreno de cuatro capas y humedad. Validadores y captura WebGL en verde.
 Auditoría Aldoria Alto: 2,86 FPS en llvmpipe, 1.409 llamadas, 87 primitivas y 82 usos
 de material incompletos. El criterio global de la fase sigue abierto.
 
-Fase 2, Aldoria: 0 superficies PBR incompletas y 1 shader de cielo señalado; 86 primitivas.
+Fase 2: 15 centros regionales muestreados sin fallos PBR de superficie; el cielo usa shader.
 WebP sin pérdida: 38 mapas comprobados, 202,99 MB de texturas y APK firmado de 210,55 MB.
-Medición en llvmpipe: 2,30 FPS y 1.386 llamadas. Pendientes cobertura global y Android físico.
+Fase 3 parcial: flores instanciadas. Aldoria Alto en llvmpipe: 2,19 FPS y 1.378 llamadas.

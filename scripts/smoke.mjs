@@ -171,7 +171,19 @@ try {
     await sleep(6500);
     const rendering = await send('Page.captureScreenshot', { format: 'png' });
     await writeFile('/tmp/opencode/isekai-quality-render.png', Buffer.from(rendering.data, 'base64'));
-    console.log(JSON.stringify({ measurement, runtimeErrors: errors }, null, 2));
+    const regions = {};
+    if (process.env.ISEKAI_AUDIT_REGIONS === '1') {
+      for (const { id, center: [x, z] } of await evaluate('window.qualityAuditRegions()')) {
+        await evaluate(`window.qualityAuditView(${x}, ${z}, 0, 12)`);
+        await sleep(3500);
+        const audit = await evaluate('window.qualityAudit()');
+        regions[id] = { meshes: audit.meshes, primitives: audit.primitives.length, materialIssues: audit.materialIssues };
+        if (audit.meshes <= 1 || Object.keys(audit.materialIssues).some(issue => issue !== 'ShaderMaterial / procedural-atmosphere')) {
+          process.exitCode = 1;
+        }
+      }
+    }
+    console.log(JSON.stringify({ measurement, regions, runtimeErrors: errors }, null, 2));
     if (errors.length) process.exitCode = 1;
   } else {
   const townShot = await send('Page.captureScreenshot', { format: 'png' });

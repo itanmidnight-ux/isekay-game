@@ -3429,6 +3429,7 @@ class Game {
 const game = new Game();
 if (new URLSearchParams(window.location.search).has('quality-audit')) {
   Object.assign(window, {
+    qualityAuditRegions: () => REGIONS.map(({ id, center }) => ({ id, center })),
     qualityAuditView: (x: number, z: number, yaw: number, hour: number) => {
       if (!game.player || !game.playerSave) return;
       const position = game.player.root.position;
