@@ -136,6 +136,35 @@ const SPECS: TownSpec[] = [
     ],
   },
   {
+    id: 'molinos_vega', name: 'Molinos de la Vega', radius: 34, walled: false, style: 'human',
+    buildings: [
+      { kind: 'inn', name: 'Venta de la Vega', anchor: 'inn', w: 8, d: 7, side: 1 },
+      { kind: 'barn', name: 'Granero de los molineros', anchor: 'barn', w: 9, d: 7, side: -1 },
+      { kind: 'house', name: 'Casa del molinero', anchor: 'house0', w: 6, d: 5, side: 1 },
+      { kind: 'house', name: 'Casa de la Vega', anchor: 'house1', w: 6, d: 5, side: -1 },
+    ],
+  },
+  {
+    id: 'valle_lino', name: 'Valle del Lino', radius: 28, walled: false, style: 'camp',
+    buildings: [
+      { kind: 'shop', name: 'Puesto de los tejedores', anchor: 'shop', w: 7, d: 6, side: 1 },
+      { kind: 'house', name: 'Casa de la tejedora', anchor: 'house0', w: 6, d: 5, side: -1 },
+      { kind: 'barn', name: 'Secadero', anchor: 'barn', w: 7, d: 6, side: -1 },
+    ],
+  },
+  {
+    id: 'puente_cobre', name: 'Puente de Cobre', radius: 58, walled: true, style: 'human',
+    buildings: [
+      { kind: 'smith', name: 'Forja del puente', anchor: 'smith', w: 9, d: 8, side: 1 },
+      { kind: 'inn', name: 'Posada de la Herradura', anchor: 'inn', w: 10, d: 8, side: -1 },
+      { kind: 'shop', name: 'Almacén de caravanas', anchor: 'shop', w: 9, d: 7, side: 1 },
+      { kind: 'chapel', name: 'Capilla del camino', anchor: 'chapel', w: 8, d: 7, side: -1 },
+      { kind: 'house', name: 'Casa del herrero', anchor: 'house0', w: 7, d: 6, side: -1 },
+      { kind: 'house', name: 'Casa del recaudador', anchor: 'house1', w: 7.5, d: 6.5, side: 1 },
+      { kind: 'house', name: 'Casa del carretero', anchor: 'house2', w: 6, d: 5.5, side: 1 },
+    ],
+  },
+  {
     id: 'aldea_mistral', name: 'Aldea Mistral', radius: 38, walled: false, style: 'human',
     buildings: [
       { kind: 'guild', name: 'Delegación del Gremio', interior: 'gremio_mistral', anchor: 'guild', w: 10, d: 8, h: 5, side: 1, offset: -4 },
@@ -470,7 +499,7 @@ export class Town {
         built = chapel(w, d, h, st.stone, st.roof, st.metal, st.lamp);
       } else if (b.kind === 'barn' || b.kind === 'warehouse') {
         built = barn(w, d, h, st.wood, st.roof, st.metal);
-      } else if (spec.style === 'camp' && b.kind !== 'guild') {
+      } else if (spec.style === 'camp' && b.kind !== 'guild' && b.kind !== 'house') {
         built = buildCamp(w, d, h, st, b.name);
       } else if (b.kind === 'temple') {
         built = buildTemple(w, d, h, st);
@@ -818,10 +847,10 @@ export class Town {
       for (const c of built.colliders) {
         colliders.push({ x: x + c.x * cos + c.z * sin, z: z - c.x * sin + c.z * cos, hw: Math.abs(c.hw * cos) + Math.abs(c.hd * sin), hd: Math.abs(c.hd * cos) + Math.abs(c.hw * sin) });
       }
-      const doorWorld = new THREE.Vector3(0, 0, d / 2 + 0.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot).add(new THREE.Vector3(x, y, z));
+      const doorWorld = new THREE.Vector3(0, 0, d / 2 + 0.075).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot).add(new THREE.Vector3(x, y, z));
       doorPoints.push(doorWorld.clone());
       const index = placedSuburbs + 1;
-      buildings.push({ id: spec.id + '_suburb' + index, kind: 'house', name: 'Casa de los suburbs', pos: new THREE.Vector3(x, y, z), rot, w, d, h, door: doorWorld });
+      buildings.push({ id: spec.id + '_suburb' + index, kind: 'house', name: 'Casa del arrabal', pos: new THREE.Vector3(x, y, z), rot, w, d, h, door: doorWorld, doorMesh: built.door, visualRoot: built.group });
       anchors.set('suburb' + index, { name: 'suburb' + index, pos: doorWorld.clone().addScaledVector(new THREE.Vector3(Math.sin(rot), 0, Math.cos(rot)), 1.0), facing: rot + Math.PI });
       placedSuburbs++;
     }

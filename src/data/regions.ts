@@ -116,6 +116,11 @@ export const REGIONS: RegionDef[] = [
 
 export const POIS: PoiDef[] = [
   { id: 'aldoria_capital', name: 'Capital de Aldoria', kind: 'town', region: 'aldoria', pos: [0, 0], level: 1, desc: 'La ciudad amurallada más grande del continente.' },
+  { id: 'molinos_vega', name: 'Molinos de la Vega', kind: 'town', region: 'aldoria', pos: [205, 315], level: 2, desc: 'Caserío de agricultores y molineros al sur de Aldoria.' },
+  { id: 'valle_lino', name: 'Valle del Lino', kind: 'town', region: 'aldoria', pos: [-130, -295], level: 3, desc: 'Aldea de tejedores en la ruta septentrional del reino.' },
+  { id: 'puente_cobre', name: 'Puente de Cobre', kind: 'town', region: 'aldoria', pos: [360, -75], level: 6, desc: 'Ciudad comercial amurallada de la corona de Aldoria.' },
+  { id: 'cripta_lino', name: 'Cripta de los Tejedores', kind: 'dungeon', region: 'aldoria', pos: [-55, -412], level: 7, dungeon: 'cripta_lino', desc: 'Una familia de artesanos escondió sus telas rituales bajo esta colina.' },
+  { id: 'galeria_cobre', name: 'Galería del Cobre', kind: 'dungeon', region: 'aldoria', pos: [402, -232], level: 10, dungeon: 'galeria_cobre', desc: 'Un ramal abandonado de la ciudad minera desemboca en un santuario.' },
   { id: 'pueblo_roble', name: 'Pueblo Roble', kind: 'town', region: 'aldoria', pos: [-210, 180], level: 2, desc: 'Un tranquilo pueblo de granjeros al oeste.' },
   { id: 'cueva_lobos', name: 'Cueva de los Lobos', kind: 'dungeon', region: 'aldoria', pos: [230, -190], level: 5, dungeon: 'cueva_lobos', desc: 'Aullidos en la oscuridad.' },
   { id: 'ruinas_antiguas', name: 'Ruinas de Vael', kind: 'dungeon', region: 'aldoria', pos: [-320, -240], level: 9, dungeon: 'ruinas_vael', desc: 'Piedras que no deberían existir.' },

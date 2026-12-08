@@ -640,3 +640,10 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 .rpg-character-creation .rpg-creator-actions { background: linear-gradient(180deg, #111b1d10, #111b1d 30%); }
 .rpg-character-creation .rpg-creator-actions .rpg-btn--primary { background: #ad905b; color: #151914; border-color: #d4b983; }
 .rpg-character-creation .rpg-creator-actions .rpg-btn--ghost { background: #253633; border-color: #5f7569; }
+
+.rpg-character-creation .rpg-character-preview {
+  height: clamp(140px, 39dvh, 255px);
+  background: radial-gradient(ellipse at 50% 56%, #50615b, #15201e 71%);
+}
+.rpg-character-preview canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.rpg-character-preview canvas:active { cursor: grabbing; }

@@ -372,3 +372,25 @@ export function applyMasonryUV(geometry: THREE.BufferGeometry) {
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
+
+let plankAlbedo: THREE.DataTexture | undefined;
+/** Shared seamless oak boards. One tile spans two metres in world UVs. */
+export function oakPlanks() {
+  if (plankAlbedo) return plankAlbedo;
+  const size = 128, pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const board = x >> 4, seam = x % 16 === 0 || (y + board * 37) % 128 === 0;
+    const grain = Math.sin(2 * Math.PI * (x * 0.09375 + 0.2 * Math.sin(y * Math.PI / 32))) * 7;
+    const variation = (board * 17 % 19) - 9;
+    const value = seam ? 57 : 160 + grain + variation;
+    pixels.set([value, value * 0.82, value * 0.66, 255], (y * size + x) * 4);
+  }
+  plankAlbedo = new THREE.DataTexture(pixels, size, size);
+  plankAlbedo.colorSpace = THREE.SRGBColorSpace;
+  plankAlbedo.wrapS = plankAlbedo.wrapT = THREE.RepeatWrapping;
+  plankAlbedo.magFilter = THREE.LinearFilter;
+  plankAlbedo.minFilter = THREE.LinearMipmapLinearFilter;
+  plankAlbedo.generateMipmaps = true;
+  plankAlbedo.needsUpdate = true;
+  return plankAlbedo;
+}

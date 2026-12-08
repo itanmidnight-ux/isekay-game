@@ -13,6 +13,8 @@ export interface DungeonDef {
 /** Guaridas del mundo abierto. Cada una genera varios pisos reales y un jefe. */
 export const DUNGEONS: Record<string, DungeonDef> = {
   cueva_lobos: { id: 'cueva_lobos', name: 'Cueva de los Lobos', level: 5, floors: 3, theme: 'cave', enemies: ['lobo_salvaje', 'slime_verde'], boss: 'lobo_alfa' },
+  cripta_lino: { id: 'cripta_lino', name: 'Cripta de los Tejedores', level: 7, floors: 2, theme: 'ruin', enemies: ['esqueleto', 'slime_azul'], boss: 'esqueleto_guerrero' },
+  galeria_cobre: { id: 'galeria_cobre', name: 'Galería del Cobre', level: 10, floors: 3, theme: 'mine', enemies: ['goblin_guerrero', 'arania_gigante'], boss: 'goblin_chaman' },
   ruinas_vael: { id: 'ruinas_vael', name: 'Ruinas de Vael', level: 9, floors: 3, theme: 'ruin', enemies: ['esqueleto', 'goblin_scout'], boss: 'esqueleto_guerrero' },
   templo_raices: { id: 'templo_raices', name: 'Templo de las Raíces', level: 18, floors: 4, theme: 'forest', enemies: ['arania_gigante', 'goblin_chaman'], boss: 'bosque_sombra_alfa' },
   fangoria_arena: { id: 'fangoria_arena', name: 'Arena de Fangoria', level: 28, floors: 3, theme: 'ruin', enemies: ['oso_caverna', 'lobo_sombra'], boss: 'campeon_fangoria' },

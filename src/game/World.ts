@@ -364,7 +364,9 @@ export class World {
         });
       }
     }
-    for (const [origin, destination] of [['porto_oro', 'fortaleza_ambar'], ['guarida_dragon', 'mina_bruma']]) {
+    for (const [origin, destination] of [['porto_oro', 'fortaleza_ambar'], ['guarida_dragon', 'mina_bruma'],
+      ['aldoria_capital', 'puente_cobre'], ['aldoria_capital', 'valle_lino'], ['aldoria_capital', 'molinos_vega'],
+      ['valle_lino', 'cripta_lino'], ['puente_cobre', 'galeria_cobre']]) {
       const a = POIS.find(poi => poi.id === origin)?.pos ?? regionById('montanas_dragon').center;
       const b = POIS.find(poi => poi.id === destination)!.pos;
       this.roadSegments.push({ a: new THREE.Vector2(...a), b: new THREE.Vector2(...b) });

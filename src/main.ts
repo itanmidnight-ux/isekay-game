@@ -1362,7 +1362,8 @@ class Game {
     this.interactTarget = undefined;
     const p = this.player!;
     if (this.interiors?.current) {
-      if (p.root.position.distanceToSquared(this.interiors.exitPosition) < 3.2 * 3.2) {
+      const exitRadius = this.interiors.current.kind === 'house' ? 1.15 : 3.2;
+      if (p.root.position.distanceToSquared(this.interiors.exitPosition) < exitRadius ** 2) {
         if (!this.interiors.exitDoorOpen) {
           this.interactTarget = { label: 'Abrir puerta de salida', action: () => { this.interiors.openExitDoor(); this.audio.door(); } };
         } else if (!this.interiors.exitDoorReady) {
@@ -1372,7 +1373,7 @@ class Game {
         }
         return;
       }
-      const feature = this.interiors.nearbyFeature(p.root.position.x, p.root.position.z);
+      const feature = this.interiors.nearbyFeature(p.root.position.x, p.root.position.z, this.interiors.current.kind === 'house' ? 1.1 : 2.7);
       if (feature) {
         const action = feature.id === 'bed' ? () => this.restAtInn()
           : feature.id === 'guild_board' ? () => this.openPanel('guild')
@@ -1398,7 +1399,7 @@ class Game {
                   : kind === 'temple' || kind === 'chapel' ? () => this.openPanel('reputation')
                     : kind === 'training' ? () => this.openPanel('skills')
                   : () => this.notify('No hay ningún servicio disponible aquí.', 'info');
-        const labels: Record<InteriorKind, string> = { guild: registeredWithoutCard ? 'Solicitar copia de tu tarjeta' : 'Hablar con recepción · Gremio', shop: 'Hablar con el mercader', smith: 'Consultar encargos de forja', alchemy: 'Consultar recetas de alquimia', inn: 'Pedir habitación y descansar', house: currentHomeOwned ? 'Hablar con el residente' : 'Comprar esta vivienda', barn: 'Hablar con el mozo del establo', warehouse: 'Hablar con el encargado del almacén', castle: 'Solicitar audiencia real', temple: 'Rezar en el altar', chapel: 'Hablar con el sacerdote', training: 'Hablar con el maestro de armas' };
+        const labels: Record<InteriorKind, string> = { guild: registeredWithoutCard ? 'Solicitar copia de tu tarjeta' : 'Hablar con recepción · Gremio', shop: 'Hablar con el mercader', smith: 'Consultar encargos de forja', alchemy: 'Consultar recetas de alquimia', inn: 'Pedir habitación y descansar', house: currentHomeOwned ? 'Descansar en casa' : 'Comprar esta vivienda', barn: 'Hablar con el mozo del establo', warehouse: 'Hablar con el encargado del almacén', castle: 'Solicitar audiencia real', temple: 'Rezar en el altar', chapel: 'Hablar con el sacerdote', training: 'Hablar con el maestro de armas' };
         this.interactTarget = { label: labels[kind], action };
         return;
       }
@@ -1507,13 +1508,14 @@ class Game {
     };
     const serviceNpc = NPCS.find(n => n.town === townId && roles[kind].includes(n.role))
       ?? NPCS.find(n => roles[kind].includes(n.role));
-    const staff = serviceNpc ? this.npcs.cloneForInterior(serviceNpc.id) : undefined;
+    const staff = serviceNpc && kind !== 'house' ? this.npcs.cloneForInterior(serviceNpc.id) : undefined;
     this.interiors.enter({ buildingId, name, kind, returnPosition: position,
-      returnRotation: rotation, serviceNpcId: serviceNpc?.id }, p.root, staff);
+      returnRotation: rotation, serviceNpcId: kind === 'house' ? undefined : serviceNpc?.id,
+      footprint: { width: building.w, depth: building.d } }, p.root, staff);
     p.runtime.velocity.set(0, 0, 0); p.runtime.vy = 0; p.runtime.grounded = true;
-    this.rig.setIndoor(true); this.rig.snap(p.root.position);
+    this.rig.setIndoor(true); this.rig.yaw = 0; this.rig.snap(p.root.position);
     this.audio.door(); this.audio.setIndoor(true);
-    this.notify(`${name}: entra y acércate al mostrador para interactuar.`, 'info');
+    this.notify(kind === 'house' ? name : `${name}: acércate al mostrador para interactuar.`, 'info');
   }
 
   private exitBuilding(force = false) {
@@ -1530,7 +1532,7 @@ class Game {
     p.runtime.velocity.set(0, 0, 0); p.runtime.vy = 0; p.runtime.grounded = true;
     this.world.update(p.root.position.x, p.root.position.z);
     this.spawnLocalEnemies();
-    this.rig.setIndoor(false); this.rig.snap(p.root.position);
+    this.rig.setIndoor(false); this.rig.yaw = visit.returnRotation + Math.PI; this.rig.snap(p.root.position);
     this.audio.door(); this.audio.setIndoor(false);
     this.notify(`Has vuelto al mundo abierto desde ${visit.name}.`, 'info');
   }

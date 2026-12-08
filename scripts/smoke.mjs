@@ -116,6 +116,19 @@ try {
   await waitFor(`document.querySelector('#creator-advanced-skills article.rpg-skill-card')`);
   results.advancedIsReference = await evaluate(`!document.querySelector('#creator-advanced-skills button')`);
   await evaluate(`document.querySelector('details.rpg-pool--advanced summary').click()`);
+  await waitFor(`document.querySelector('[data-creator-preview]')?.width > 100`);
+  const previewBounds = await evaluate(`(() => {
+    const preview = document.querySelector('[data-creator-preview]');
+    const box = preview.getBoundingClientRect();
+    return { x: box.x, y: box.y, width: box.width, height: box.height, scale: 1 };
+  })()`);
+  const initialAvatar = await send('Page.captureScreenshot', { format: 'png', clip: previewBounds });
+  await evaluate(`(() => {
+    const preview = document.querySelector('[data-creator-preview]');
+    preview.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  })()`);
+  const rotatedAvatar = await send('Page.captureScreenshot', { format: 'png', clip: previewBounds });
+  results.avatarRotates = initialAvatar.data !== rotatedAvatar.data;
   const creatorShot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile('/tmp/opencode/isekai-creator.png', Buffer.from(creatorShot.data, 'base64'));
   await evaluate(`document.querySelector('[data-a="start"]').click()`);
@@ -215,6 +228,35 @@ try {
   await waitFor(`document.body.innerText.includes('Comprado: Pan Duro')`);
   results.bakeryPurchase = true;
 
+  const takeShot = async (name) => {
+    const shot = await send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(`/tmp/opencode/isekai-${name}.png`, Buffer.from(shot.data, 'base64'));
+  };
+  // Looking down Aldoria's main street from the inside approach to its south gate.
+  await loadAt([0, 0, 68], Math.PI);
+  await sleep(1400);
+  await takeShot('aldoria-avenue');
+
+  // Open a house from the street, then check the door again from the furnished room.
+  const visitHome = async (position, rotation, label, photo) => {
+    await loadAt(position, rotation);
+    await waitFor(`${interactLabel} === 'Abrir puerta'`);
+    await touchInteract();
+    await waitFor(`${interactLabel} === ${JSON.stringify('Entrar en ' + label)}`);
+    await touchInteract();
+    await waitFor(`${interactLabel} === 'Abrir puerta de salida'`);
+    await sleep(850);
+    await takeShot(photo);
+    await touchInteract();
+    await waitFor(`${interactLabel} === 'Salir al mundo abierto'`);
+    await touchInteract();
+    await waitFor(`${interactLabel} === ${JSON.stringify('Entrar en ' + label)}`);
+  };
+  await visitHome([-30.2, 0, 47], -Math.PI / 2, 'Casa', 'aldoria-home');
+  results.capitalHome = true;
+  await visitHome([-141.7, 0, -282], -Math.PI / 2, 'Casa de la tejedora', 'lino-home');
+  results.villageHome = true;
+
   await loadAt([230, 0, -188.2], Math.PI);
   await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`);
   results.dungeonEntranceLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
@@ -238,7 +280,7 @@ try {
   results.dungeonExited = true;
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
-  if (!results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  if (!results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.avatarRotates || !results.capitalHome || !results.villageHome || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;

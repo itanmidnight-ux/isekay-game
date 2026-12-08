@@ -1,3 +1,4 @@
+import { CharacterPreview } from './CharacterPreview';
 import type { PlayerSave, ItemDef, SkillDef, QuestDef, NpcDef, Settings, Appearance, ElementKey, SaveSlot } from '../data/types';
 import { SKILLS, SCHOOLS } from '../data/skills';
 import { ITEMS, RECIPES } from '../data/items';
@@ -115,6 +116,7 @@ export class GameUI {
   private dialog: HTMLDivElement;
   private toastTimer = 0;
   private loadingTimer: number | null = null;
+  private characterPreview?: CharacterPreview;
   private titleTab: 'none' | 'settings' | 'help' = 'none';
 
   constructor(root: HTMLElement, state: UIState, cb: UICallbacks) {
@@ -147,6 +149,7 @@ export class GameUI {
 
   render() {
     const s = this.state;
+    if (s.screen !== 'creator') this.releaseCharacterPreview();
     this.dialog.classList.toggle('rpg-lobby', s.screen === 'title');
     this.dialog.classList.toggle('rpg-character-creation', s.screen === 'creator' || s.screen === 'reincarnation');
     if (s.screen !== 'loading' && this.loadingTimer !== null) {
@@ -162,7 +165,15 @@ export class GameUI {
     else this.renderLoading();
   }
 
-  private clear() { this.dialog.innerHTML = ''; }
+  private releaseCharacterPreview() {
+    this.characterPreview?.dispose();
+    this.characterPreview = undefined;
+  }
+
+  private clear() {
+    this.releaseCharacterPreview();
+    this.dialog.innerHTML = '';
+  }
 
   private panel(inner: string, cls = '') {
     const root = document.createElement('div');
@@ -307,7 +318,6 @@ export class GameUI {
     const basicUsed = BASIC_SKILL_POINTS - points.basic;
     const affinity = ELEMENTS[c.affinity];
     const specialization = this.creatorSpecialization(c.skills);
-    const previewStyle = `--avatar-hair:${safeCssColor(c.appearance.hairColor, '#292238')};--avatar-eyes:${safeCssColor(c.appearance.eyeColor, '#59a9ff')};--avatar-outfit:${safeCssColor(c.appearance.outfitColor, '#445a8a')};--avatar-skin:${safeCssColor(c.appearance.skin, '#efbea0')}`;
 
     const card = this.panel(`
       <header class="rpg-creator-header">
@@ -316,8 +326,8 @@ export class GameUI {
       </header>
       <div class="rpg-creator-layout">
         <aside class="rpg-character-summary">
-          <div class="rpg-character-preview" data-creator-preview style="${previewStyle}">
-            <div class="rpg-avatar-figure" aria-hidden="true"><span class="rpg-avatar-hair"></span><span class="rpg-avatar-face"><i></i><i></i></span><span class="rpg-avatar-body"></span></div>
+          <div class="rpg-character-preview">
+            <canvas data-creator-preview tabindex="0" aria-label="Vista 3D del personaje. Arrastra o usa las flechas para girar."></canvas>
           </div>
           <div class="rpg-character-identity"><span class="rpg-eyebrow">Vista previa</span><h3 data-summary-name>${escapeHtml(c.name || 'Sin nombre')}</h3><span data-summary-specialization>${specialization}</span></div>
           <dl class="rpg-summary-list">
@@ -375,6 +385,9 @@ export class GameUI {
     card.querySelector<HTMLInputElement>('#creator-sealed-gift')?.addEventListener('change', event => {
       c.sealedGift = (event.currentTarget as HTMLInputElement).checked;
     });
+    const preview = card.querySelector<HTMLCanvasElement>('[data-creator-preview]')!;
+    try { this.characterPreview = new CharacterPreview(preview); }
+    catch { preview.parentElement!.textContent = 'Vista 3D no disponible en este dispositivo.'; }
     this.refreshCreatorSummary(card, c);
     this.renderCreatorSkillPool(card.querySelector('#creator-basic-skills')!, BASIC_SKILL_POOL, false);
     const codex = card.querySelector<HTMLElement>('#creator-advanced-skills')!;
@@ -523,13 +536,7 @@ export class GameUI {
     setText('[data-build-label]', `${Math.round(creator.appearance.build * 100)}%`);
     setText('[data-height-label]', `${creator.appearance.height.toFixed(2)}×`);
 
-    const preview = card.querySelector('[data-creator-preview]') as HTMLElement | null;
-    if (preview) {
-      preview.style.setProperty('--avatar-hair', safeCssColor(creator.appearance.hairColor, '#292238'));
-      preview.style.setProperty('--avatar-eyes', safeCssColor(creator.appearance.eyeColor, '#59a9ff'));
-      preview.style.setProperty('--avatar-outfit', safeCssColor(creator.appearance.outfitColor, '#445a8a'));
-      preview.style.setProperty('--avatar-skin', safeCssColor(creator.appearance.skin, '#efbea0'));
-    }
+    this.characterPreview?.update(creator.appearance);
   }
 
   private renderLoading() {

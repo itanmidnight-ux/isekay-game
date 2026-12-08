@@ -153,7 +153,7 @@ export class Player {
   private rightLowerLeg = new THREE.Group();
   private cape = new THREE.Group();
   private hairPivots: THREE.Group[] = [];
-  private bodyMaterial: THREE.MeshToonMaterial;
+  private bodyMaterial: THREE.MeshStandardMaterial;
   private eyeMaterial: THREE.MeshToonMaterial;
   private magicMaterial: THREE.MeshToonMaterial;
   private weaponType: ModelWeapon = 'sword';
@@ -194,11 +194,11 @@ export class Player {
       ...variant,
     };
     this.appearance = appearance;
-    this.bodyMaterial = new THREE.MeshToonMaterial({
+    this.bodyMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
       map: surfaceDetail(),
-      gradientMap: toonGradient(),
+      roughness: 0.77, metalness: 0.03,
       side: THREE.DoubleSide,
       emissive: 0x000000,
       emissiveIntensity: 0,

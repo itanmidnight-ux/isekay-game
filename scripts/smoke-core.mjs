@@ -336,10 +336,11 @@ for (const [index, kind] of [...new Set(['castle', 'shop', 'smith', 'guild', 'in
   assert.equal(interiorManager.current?.buildingId, visit.buildingId);
   assert.equal(interiorManager.group.visible, true);
   assert.equal(interiorManager.collide(player.position.x, player.position.z, 0.35), false, `${kind} spawn must be walkable`);
+  if (kind === 'house') assert.equal(interiorManager.collide(0, interiorManager.exitPosition.z, 0.32), true);
   interiorManager.openExitDoor();
-  assert.equal(interiorManager.collide(0, 6.25, 0.35), false, `${kind} exit must clear when opened`);
   interiorManager.update(1);
   assert.equal(interiorManager.exitDoorReady, true, `${kind} exit animation must reach its open state`);
+  assert.equal(interiorManager.collide(0, kind === 'house' ? interiorManager.exitPosition.z : 6.25, 0.35), false, `${kind} exit must clear when opened`);
   const left = interiorManager.leave(player);
   assert.equal(left?.buildingId, visit.buildingId);
   assert.deepEqual(player.position.toArray(), returnPosition.toArray(), `${kind} must return to the exact exterior position`);
@@ -702,7 +703,7 @@ for (const dungeon of Object.values(DUNGEONS)) for (let floor = 0; floor < dunge
   }
   assert.equal(connected.size, layout.areas.length, `${dungeon.id} floor ${floor} must have no isolated rooms`);
 }
-assert.equal(dungeonFloorCount, 60, 'validate every authored dungeon floor');
+assert.equal(dungeonFloorCount, 65, 'validate every authored dungeon floor');
 const wolfCave = DUNGEONS.cueva_lobos;
 assert.deepEqual([0, 1, 2, 3].map(index => dungeonEncounterLevel(wolfCave, 0, index)), [5, 6, 7, 5]);
 assert.deepEqual(dungeonFloorLevelRange(wolfCave, 2, 6), [9, 11]);

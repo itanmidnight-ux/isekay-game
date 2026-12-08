@@ -1,3 +1,4 @@
+import { applyMasonryUV, getDetailTexture, masonryMaterial, oakPlanks, surfaceDetail } from '../render/Materials';
 import * as THREE from 'three';
 
 export type InteriorKind = 'castle' | 'shop' | 'smith' | 'guild' | 'inn' | 'temple' | 'chapel' | 'barn' | 'warehouse' | 'alchemy' | 'training' | 'house';
@@ -14,6 +15,7 @@ export interface InteriorVisit {
   returnPosition: THREE.Vector3;
   returnRotation: number;
   serviceNpcId?: string;
+  footprint?: { width: number; depth: number };
 }
 
 export interface InteriorFeature {
@@ -41,6 +43,10 @@ export class InteriorManager {
   private exitDoor?: THREE.Group;
   private exitDoorProgress = 0;
   private exitDoorTarget = 0;
+  private halfWidth = 9;
+  private halfDepth = 7;
+  private hearth?: THREE.PointLight;
+  private hearthTime = 0;
   private readonly exit = new THREE.Vector3(0, 0, 5.3);
 
   constructor(private readonly scene: THREE.Scene) {
@@ -59,6 +65,10 @@ export class InteriorManager {
   update(dt: number) {
     this.exitDoorProgress = stepDoorProgress(this.exitDoorProgress, this.exitDoorTarget, dt);
     if (this.exitDoor) this.exitDoor.rotation.y = this.exitDoorProgress * Math.PI * 0.5;
+    if (this.hearth) {
+      this.hearthTime += dt;
+      this.hearth.intensity = 12 + Math.sin(this.hearthTime * 8.4) * 1.4 + Math.sin(this.hearthTime * 13.1) * 0.7;
+    }
   }
 
   nearbyFeature(x: number, z: number, radius = 2.7) {
@@ -76,11 +86,15 @@ export class InteriorManager {
     this.active = visit;
     this.exitDoorProgress = 0;
     this.exitDoorTarget = 0;
-    this.staffClone = staff;
-    this.buildRoom(visit);
-    if (staff) this.group.add(staff);
+    this.staffClone = visit.kind === 'house' ? undefined : staff;
+    this.halfWidth = visit.kind === 'house' ? (visit.footprint?.width ?? 6) / 2 - 0.14 : 9;
+    this.halfDepth = visit.kind === 'house' ? (visit.footprint?.depth ?? 5) / 2 - 0.14 : 7;
+    this.exit.z = visit.kind === 'house' ? this.halfDepth - 0.58 : 5.3;
+    if (visit.kind === 'house') this.buildHome(visit.buildingId);
+    else this.buildRoom(visit);
+    if (this.staffClone) this.group.add(this.staffClone);
     this.group.visible = true;
-    player.position.set(this.exit.x, 0, this.exit.z - 1.8);
+    player.position.set(this.exit.x, 0, this.exit.z - (visit.kind === 'house' ? 0.85 : 1.8));
     player.rotation.y = Math.PI;
   }
 
@@ -98,15 +112,108 @@ export class InteriorManager {
 
   /** Rectangular room boundary and furniture collision, in local coordinates. */
   collide(x: number, z: number, radius: number) {
-    if (Math.abs(x) > 8.7 - radius || Math.abs(z) > 6.7 - radius) return true;
-    if (exitDoorBlocks(x, z, radius, this.exitDoorTarget > 0)) return true;
+    if (Math.abs(x) > this.halfWidth - 0.2 - radius || Math.abs(z) > this.halfDepth - 0.2 - radius) return true;
+    if (this.active?.kind === 'house') {
+      if (!this.exitDoorReady && Math.abs(z - (this.halfDepth - 0.44)) < radius + 0.08 && Math.abs(x) < 0.52 + radius) return true;
+    } else if (exitDoorBlocks(x, z, radius, this.exitDoorTarget > 0)) return true;
     for (const collider of this.roomColliders) {
       if (Math.abs(x - collider.x) < collider.hw + radius && Math.abs(z - collider.z) < collider.hd + radius) return true;
     }
     // Keep the doorway clear and use the same broad counter footprint as the visuals.
     const active = this.active;
-    if (!active || Math.abs(x) > 2.0 || z < -2.2 || z > 0.6) return false;
+    if (!active || active.kind === 'house' || Math.abs(x) > 2.0 || z < -2.2 || z > 0.6) return false;
     return true;
+  }
+
+  private buildHome(id: string) {
+    const w = this.halfWidth, d = this.halfDepth;
+    const ceiling = 2.85, frame = 0.16;
+    const rustic = !id.startsWith('aldoria');
+    const boards = new THREE.MeshStandardMaterial({ color: rustic ? 0xbb9b71 : 0xc7a67e, map: oakPlanks(),
+      normalMap: getDetailTexture('wood'), normalScale: new THREE.Vector2(0.27, 0.27), roughness: 0.87 });
+    const plaster = new THREE.MeshStandardMaterial({ color: rustic ? 0xb4a18a : 0xd7c7a8, map: surfaceDetail(),
+      normalMap: getDetailTexture('stone'), normalScale: new THREE.Vector2(0.13, 0.13), roughness: 0.97 });
+    const brick = masonryMaterial(0xb48b6a);
+    brick.polygonOffset = false;
+    const linen = new THREE.MeshStandardMaterial({ color: 0xc8b797, normalMap: getDetailTexture('fabric'), roughness: 0.96 });
+    const cloth = linen.clone();
+    cloth.color.setHex(rustic ? 0x706149 : 0x7e4b42);
+    const iron = new THREE.MeshStandardMaterial({ color: 0x494340, metalness: 0.48, roughness: 0.64 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.7, roughness: 0.31 });
+    const box = (width: number, height: number, depth: number, x: number, y: number, z: number, material: THREE.Material, parent: THREE.Object3D = this.group) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+      if (material === boards || material === brick) applyMasonryUV(mesh.geometry);
+      mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
+    const block = (x: number, z: number, hw: number, hd: number) => this.roomColliders.push({ x, z, hw, hd });
+    box(w * 2, 0.16, d * 2, 0, -0.08, 0, boards);
+    box(w * 2, 0.16, d * 2, 0, ceiling, 0, plaster);
+    for (const side of [-1, 1]) {
+      box(frame, ceiling, 2 * d, side * w, ceiling / 2, 0, plaster);
+      box(w - 0.56, ceiling, frame, side * (w + 0.56) / 2, ceiling / 2, d, plaster);
+      box(frame, 0.14, 2 * d, side * (w - 0.13), 0.07, 0, boards);
+      box(0.13, ceiling, 0.16, side * (w - 0.16), ceiling / 2, -d + 0.12, boards);
+    }
+    box(2 * w, ceiling, frame, 0, ceiling / 2, -d, plaster);
+    box(1.12, ceiling - 1.99, frame, 0, (ceiling + 1.99) / 2, d, plaster);
+    for (const z of [-d * 0.62, 0, d * 0.62]) box(2 * w, 0.17, 0.2, 0, ceiling - 0.11, z, boards);
+
+    const door = new THREE.Group();
+    door.position.set(-0.52, 0, d - 0.12);
+    box(1.04, 1.99, 0.09, 0.52, 1, 0, boards, door);
+    box(0.09, 0.17, 0.09, 0.88, 1.02, -0.071, iron, door);
+    for (const y of [0.37, 1.53]) box(0.87, 0.045, 0.03, 0.46, y, -0.052, iron, door);
+    this.group.add(door);
+    this.exitDoor = door;
+
+    // Light from the glazed rear window and a separate fire in the hearth.
+    const windowX = -w * 0.49;
+    box(1.12, 1.03, 0.08, windowX, 1.64, -d + 0.1, boards);
+    box(0.91, 0.82, 0.035, windowX, 1.64, -d + 0.155, glass);
+    box(0.055, 0.87, 0.045, windowX, 1.64, -d + 0.18, boards);
+    box(0.96, 0.055, 0.045, windowX, 1.64, -d + 0.18, boards);
+    box(1.22, 0.1, 0.20, windowX, 1.15, -d + 0.18, boards);
+    const daylight = new THREE.PointLight(0xd1eaff, 9, 7, 2);
+    daylight.position.set(windowX, 1.77, -d + 0.46);
+    this.group.add(daylight, new THREE.HemisphereLight(0xe5d8c5, 0x4c3b32, 1.28));
+
+    const hearthX = w * 0.49, hearthZ = -d + 0.32;
+    box(1.08, 0.15, 0.7, hearthX, 0.075, hearthZ, brick);
+    for (const side of [-1, 1]) box(0.22, 0.83, 0.54, hearthX + side * 0.42, 0.56, hearthZ, brick);
+    box(1.09, 0.19, 0.6, hearthX, 1.02, hearthZ, brick);
+    box(0.66, 1.73, 0.24, hearthX, 1.92, -d + 0.2, brick);
+    const embers = new THREE.MeshBasicMaterial({ color: 0xff803a });
+    for (const offset of [-0.18, 0, 0.19]) box(0.13, 0.08, 0.24, hearthX + offset, 0.19, hearthZ, embers);
+    this.hearth = new THREE.PointLight(0xff9b57, 12, 7, 2);
+    this.hearth.position.set(hearthX, 0.42, hearthZ + 0.18);
+    this.group.add(this.hearth);
+    block(hearthX, hearthZ, 0.55, 0.35);
+
+    const bedX = -w + 0.77, bedZ = -d + 1.37;
+    box(1.22, 0.26, 2.06, bedX, 0.35, bedZ, boards);
+    box(1.11, 0.18, 1.98, bedX, 0.57, bedZ, linen);
+    box(0.92, 0.12, 0.38, bedX, 0.72, bedZ - 0.68, linen);
+    box(1.14, 0.066, 1.34, bedX, 0.69, bedZ + 0.24, cloth);
+    box(1.22, 0.66, 0.12, bedX, 0.67, bedZ - 0.99, boards);
+    for (const x of [-0.5, 0.5]) for (const z of [-0.86, 0.86]) box(0.1, 0.33, 0.1, bedX + x, 0.17, bedZ + z, boards);
+    block(bedX, bedZ, 0.61, 1.03);
+    const chestX = w - 0.62, chestZ = -d * 0.1;
+    box(0.88, 0.51, 0.51, chestX, 0.27, chestZ, boards);
+    box(0.93, 0.09, 0.56, chestX, 0.57, chestZ, boards);
+    box(0.12, 0.09, 0.04, chestX, 0.48, chestZ + 0.26, iron);
+    block(chestX, chestZ, 0.47, 0.28);
+    this.features.push({ id: 'bed', label: 'Dormir en tu cama', x: bedX + 0.62, z: bedZ });
+    this.features.push({ id: 'chest', label: 'Abrir el baúl de la vivienda', x: chestX - 0.4, z: chestZ });
+    const tableX = w - 0.83, tableZ = d - 0.83;
+    box(0.92, 0.08, 0.68, tableX, 0.76, tableZ, boards);
+    for (const x of [-0.34, 0.34]) for (const z of [-0.23, 0.23]) box(0.085, 0.72, 0.085, tableX + x, 0.36, tableZ + z, boards);
+    box(0.32, 0.065, 0.23, tableX, 0.83, tableZ - 0.03, linen);
+    box(0.18, 0.12, 0.17, tableX + 0.25, 0.86, tableZ + 0.06, iron);
+    block(tableX, tableZ, 0.46, 0.34);
+    box(1.1, 0.02, 1.46, -0.13, 0.012, 0.05, cloth);
   }
 
   private buildRoom(visit: InteriorVisit) {
@@ -116,13 +223,16 @@ export class InteriorManager {
       : [];
     const palette = this.palette(visit.kind);
     const mat = (color: number, roughness = 0.82) => new THREE.MeshStandardMaterial({ color, roughness });
-    const floorMat = mat(palette.floor), wallMat = mat(palette.wall), trimMat = mat(palette.trim);
+    const floorMat = masonryMaterial(palette.floor), wallMat = masonryMaterial(palette.wall), trimMat = mat(palette.trim);
+    for (const material of [floorMat, wallMat]) material.polygonOffset = false;
     const floor = new THREE.Mesh(new THREE.BoxGeometry(18, 0.24, 14), floorMat);
+    applyMasonryUV(floor.geometry);
     floor.position.y = -0.12;
     floor.receiveShadow = true;
     this.group.add(floor);
     const addWall = (w: number, h: number, d: number, x: number, y: number, z: number) => {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      applyMasonryUV(wall.geometry);
       wall.position.set(x, y, z); wall.receiveShadow = true; wall.castShadow = true; this.group.add(wall);
     };
     addWall(18, 5.5, 0.3, 0, 2.75, -7);
@@ -387,6 +497,8 @@ export class InteriorManager {
       });
     }
     this.staffClone = undefined;
+    this.hearth = undefined;
+    this.hearthTime = 0;
     this.roomColliders = [];
     this.features = [];
   }
