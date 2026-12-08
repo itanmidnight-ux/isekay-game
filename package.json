@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:world-detail": "python3 scripts/generate-world-detail.py",
+    "quality:budget": "python3 scripts/quality-budget.py",
     "build:apk": "node scripts/build-apk.mjs",
     "build:creatures": "node scripts/build-creature-models.mjs",
     "doctor": "node scripts/check-native-deps.mjs",

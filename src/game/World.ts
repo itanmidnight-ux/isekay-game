@@ -102,9 +102,9 @@ export class World {
   private readonly townVisibilityRange = 460;
   private readonly lightVisibilityRange = 150;
 
-  private settings: { quality: 'low' | 'medium' | 'high' } = { quality: 'high' };
+  private settings: { quality: 'low' | 'medium' | 'high' | 'ultra' } = { quality: 'high' };
 
-  constructor(scene: THREE.Scene, settings?: { quality: 'low' | 'medium' | 'high' }) {
+  constructor(scene: THREE.Scene, settings?: { quality: 'low' | 'medium' | 'high' | 'ultra' }) {
     if (settings) {
       this.settings = settings;
       const profile = worldQualityProfile(settings.quality);
@@ -172,6 +172,21 @@ export class World {
       this.dungeonLandmarks.set(poi.id, { group: landmark, x, z });
       // Two stone piers make the ruin solid while keeping its central approach clear.
       for (const side of [-1, 1]) this.colliders.push({ x: x + side * 2.25, z: z - 0.85, hw: 0.52, hd: 0.52 });
+    }
+    const riverVertex = new THREE.Vector3();
+    for (const water of this.waterBodies.values()) {
+      water.group.updateWorldMatrix(true, true);
+      water.group.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        const depth = node.geometry.getAttribute('waterDepth');
+        if (!depth) return;
+        const vertices = node.geometry.getAttribute('position');
+        for (let i = 0; i < vertices.count; i++) {
+          riverVertex.fromBufferAttribute(vertices, i).applyMatrix4(node.matrixWorld);
+          depth.setX(i, Math.max(0, riverVertex.y - this.height(riverVertex.x, riverVertex.z)));
+        }
+        depth.needsUpdate = true;
+      });
     }
     for (const collider of this.colliders) this.colliderGrid.insert(collider);
     for (const collider of this.gateColliders) this.gateGrid.insert(collider);
@@ -454,7 +469,7 @@ export class World {
     }
   }
 
-  setQuality(quality: 'low' | 'medium' | 'high') {
+  setQuality(quality: 'low' | 'medium' | 'high' | 'ultra') {
     const profile = worldQualityProfile(quality);
     if (this.settings.quality === quality && this.loadedRadius === profile.loadedRadius && this.sectorSize === profile.sectorSize) return;
     this.settings.quality = quality;
@@ -640,7 +655,7 @@ export class World {
       const dx = playerX - place.center.x;
       const dz = playerZ - place.center.z;
       const d2 = dx * dx + dz * dz;
-      const visible = d2 < this.townVisibilityRange * this.townVisibilityRange * (this.settings.quality === 'high' ? 1 : 0.6);
+      const visible = d2 < this.townVisibilityRange * this.townVisibilityRange * ((this.settings.quality === 'high' || this.settings.quality === 'ultra') ? 1 : 0.6);
       place.instance.group.visible = visible;
       const lit = this.lampLevel > 0 && visible && d2 < this.lightVisibilityRange * this.lightVisibilityRange;
       const lights = this.townLights.get(id);
@@ -660,7 +675,7 @@ export class World {
     const x0 = sx * size, z0 = sz * size;
     const px = this.previousPosition.x, pz = this.previousPosition.z;
     const nearestX = clamp(px, x0, x0 + size), nearestZ = clamp(pz, z0, z0 + size);
-    const detailedTrees = this.settings.quality === 'high' && Number.isFinite(px + pz)
+    const detailedTrees = (this.settings.quality === 'high' || this.settings.quality === 'ultra') && Number.isFinite(px + pz)
       && Math.hypot(px - nearestX, pz - nearestZ) <= 36;
     const region = regionAt(x0 + size / 2, z0 + size / 2);
     const group = new THREE.Group();
@@ -670,8 +685,8 @@ export class World {
     const verts: number[] = [];
     const colors: number[] = [];
     const steps = region.biome === 'mountain'
-      ? this.settings.quality === 'high' ? 28 : this.settings.quality === 'medium' ? 22 : 16
-      : this.settings.quality === 'high' ? 20 : this.settings.quality === 'medium' ? 18 : 14;
+      ? (this.settings.quality === 'high' || this.settings.quality === 'ultra') ? 28 : this.settings.quality === 'medium' ? 22 : 16
+      : (this.settings.quality === 'high' || this.settings.quality === 'ultra') ? 20 : this.settings.quality === 'medium' ? 18 : 14;
     const heightStride = steps + 1;
     const sampledHeights = new Float64Array(heightStride * heightStride);
     for (let iz = 0; iz <= steps; iz++) {

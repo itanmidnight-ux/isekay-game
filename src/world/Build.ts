@@ -1,3 +1,4 @@
+import { skyWeather } from '../render/SkyReflections';
 import { DoorPanel } from './DoorPanel';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -1048,6 +1049,15 @@ export function getEntranceAsset(kind: string, name: string): THREE.Group {
 
 const waterMaterials = new Map<number, THREE.MeshStandardMaterial>();
 let waterRipples: THREE.Texture | undefined;
+const waterClock = { value: 0 };
+const waterCover = { value: 0.2 };
+
+function waterGeometry(geometry: THREE.BufferGeometry, circular: boolean) {
+  const shape = new Float32Array(geometry.getAttribute('position').count).fill(circular ? 1 : 0);
+  geometry.setAttribute('waterShape', new THREE.BufferAttribute(shape, 1));
+  geometry.setAttribute('waterDepth', new THREE.BufferAttribute(new Float32Array(shape.length).fill(0.6), 1));
+  return geometry;
+}
 
 function waterMaterial(color: number) {
   let material = waterMaterials.get(color);
@@ -1057,27 +1067,77 @@ function waterMaterial(color: number) {
     color, normalMap: waterRipples, normalScale: new THREE.Vector2(0.45, 0.45),
     roughness: 0.24, transparent: true, opacity: 0.84, depthWrite: false,
   });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.waterClock = waterClock;
+    shader.uniforms.waterCover = waterCover;
+    shader.uniforms.waterSun = { value: skyWeather.direction };
+    shader.vertexShader = `uniform float waterClock, waterCover;
+      attribute float waterShape, waterDepth;
+      varying float riverbedDepth;
+      varying vec2 waterUV;
+      varying float circularWater;
+    ` + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      waterUV = uv;
+      circularWater = waterShape;
+      riverbedDepth = waterDepth;
+      float travelWave=(sin(position.x*1.24 + waterClock*1.4) + sin((position.z+position.y)*2.1-waterClock*0.7))
+        * (0.014 + waterCover*0.04);
+      transformed.y += travelWave * (1.0-circularWater);
+      transformed.z += travelWave * circularWater;
+    `);
+    shader.fragmentShader = `uniform float waterClock, waterCover;
+      uniform vec3 waterSun;
+      varying float riverbedDepth;
+      varying vec2 waterUV;
+      varying float circularWater;
+    ` + shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+      #ifdef USE_NORMALMAP_TANGENTSPACE
+        vec2 flow=vec2(waterClock*0.025,waterClock*0.017);
+        vec3 ripA=texture2D(normalMap, vNormalMapUv*3.1+flow).xyz*2.0-1.0;
+        vec3 ripB=texture2D(normalMap, vNormalMapUv*6.7-flow.yx*0.75).xyz*2.0-1.0;
+        vec3 ripples=normalize(vec3((ripA.xy+ripB.xy*0.6)*normalScale.xy*(0.6+waterCover),1.0));
+        normal=normalize(tbn*ripples);
+      #else
+        #include <normal_fragment_maps>
+      #endif
+    `).replace('#include <opaque_fragment>', `
+      float bank=mix(min(waterUV.x,1.0-waterUV.x)*2.0,1.0-length(waterUV*2.0-1.0),circularWater);
+      float wave=sin(waterUV.x*84.0+waterUV.y*131.0+waterClock*2.8)*0.5+0.5;
+      float shallows = 1.0-smoothstep(0.035,0.62,riverbedDepth);
+      float foam=max(shallows*0.68,(1.0-smoothstep(0.0,0.092,bank)))*smoothstep(0.41,0.98,wave);
+      float fresnel=pow(1.0-max(0.0,dot(normal,normalize(vViewPosition))),5.0);
+      float glint=pow(max(0.0,dot(reflect(-normalize((viewMatrix*vec4(waterSun,0.0)).xyz),normal),
+        normalize(vViewPosition))),105.0) * step(0.0,waterSun.y);
+      outgoingLight += vec3(1.0,0.76,0.42)*glint*(1.1-waterCover*0.7);
+      outgoingLight = mix(outgoingLight,vec3(0.63,0.75,0.73),foam*0.72);
+      diffuseColor.a=mix(0.50+0.22*smoothstep(0.075,1.75,riverbedDepth),0.93,max(fresnel,foam));
+      #include <opaque_fragment>
+    `);
+  };
+  material.customProgramCacheKey = () => 'flowing-water-v2';
   waterMaterials.set(color, material);
   return material;
 }
 
 export function animateWater(seconds: number) {
-  waterRipples?.offset.set((seconds * 0.019) % 1, (seconds * 0.028) % 1);
+  waterClock.value = seconds;
+  waterCover.value = skyWeather.cover;
 }
 
 export function riverSegment(
   x: number, z: number, dx: number, dz: number, length: number,
   width: number, waterColor: number
 ): THREE.Mesh {
-  const geometry = new THREE.PlaneGeometry(width, length);
+  const geometry = new THREE.PlaneGeometry(width, length, 8, Math.max(1, Math.ceil(length / 22)));
   geometry.rotateX(-Math.PI / 2);
   geometry.rotateY(Math.atan2(dx, dz));
   geometry.translate(x + dx / 2, 0, z + dz / 2);
-  return new THREE.Mesh(geometry, waterMaterial(waterColor));
+  return new THREE.Mesh(waterGeometry(geometry, false), waterMaterial(waterColor));
 }
 
 export function waterPlane(size: number, color: number): THREE.Mesh {
-  return new THREE.Mesh(new THREE.CircleGeometry(size / 2, 48), waterMaterial(color));
+  return new THREE.Mesh(waterGeometry(new THREE.CircleGeometry(size / 2, 48), true), waterMaterial(color));
 }
 
 /** Bridge with railings */

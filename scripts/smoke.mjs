@@ -11,7 +11,7 @@ if (!gameUrl) {
   const html = await readFile('dist/index.html');
   const manifest = await readFile('dist/manifest.webmanifest');
   server = createServer(async (request, response) => {
-    if (request.url === '/index.html') response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
+    if (request.url?.split('?')[0] === '/index.html') response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
     else if (request.url === '/manifest.webmanifest') response.writeHead(200, { 'Content-Type': 'application/manifest+json' }).end(manifest);
     else if (/^\/world-detail\/[a-z_]+(?:-(?:albedo|normal))?\.(?:png|ogg)$/.test(request.url)) {
       try {
@@ -83,7 +83,10 @@ try {
   await send('Page.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 960, height: 540, deviceScaleFactor: 1, mobile: true });
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  await send('Page.navigate', { url: gameUrl });
+  const measureQuality = process.env.ISEKAI_QUALITY_AUDIT === '1';
+  const targetUrl = new URL(gameUrl);
+  if (measureQuality) targetUrl.searchParams.set('quality-audit', '1');
+  await send('Page.navigate', { url: targetUrl.href });
   await waitFor(`document.querySelector('[data-a="new"]') && document.getElementById('boot').style.display === 'none'`, 60000);
   const touch = async (selector) => {
     const touchPoint = await evaluate(`(() => {
@@ -150,6 +153,27 @@ try {
   }
   await waitFor(`!document.querySelector('.mui-touch').hidden && !document.querySelector('.mui-touch').inert`);
   await sleep(1500);
+  if (measureQuality) {
+    await sleep(4500);
+    const measurement = await evaluate(`new Promise(resolve => {
+      let start, frames = 0;
+      const step = now => {
+        start ??= now;
+        if (now - start >= 7000) {
+          const audit = window.qualityAudit();
+          resolve({ ...audit, sampleFps: frames * 1000 / (now - start),
+            primitives: audit.primitives.length, incompleteMaterials: audit.incompleteMaterials.length });
+        } else { frames++; requestAnimationFrame(step); }
+      };
+      requestAnimationFrame(step);
+    })`);
+    await evaluate('window.qualityAuditView(846, 405, Math.PI / 2, 17.2)');
+    await sleep(6500);
+    const rendering = await send('Page.captureScreenshot', { format: 'png' });
+    await writeFile('/tmp/opencode/isekai-quality-render.png', Buffer.from(rendering.data, 'base64'));
+    console.log(JSON.stringify({ measurement, runtimeErrors: errors }, null, 2));
+    if (errors.length) process.exitCode = 1;
+  } else {
   const townShot = await send('Page.captureScreenshot', { format: 'png' });
   const screenshotPath = '/tmp/opencode/isekai-town.png';
   await mkdir(dirname(screenshotPath), { recursive: true });
@@ -346,6 +370,7 @@ try {
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
   if (!results.caravanBoarding || !results.castConsumesMana || !results.skillPickerHidesCombat || !results.mapHidesCombat || !results.pauseHidesCombat || !results.pauseFreezesClock || !results.inventoryHidesCombat || !results.escapeRestoresCombat || !results.rotatePromptHidesCombat || !results.dialogueHidesCombat || !results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.avatarRotates || !results.capitalHome || !results.villageHome || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  }
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;

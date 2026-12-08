@@ -156,7 +156,7 @@ export interface MobileA11y {
 export type PanelId = 'inventory' | 'character' | 'skills' | 'quests' | 'map' | 'crafting' | 'shop' | 'guild' | 'settings' | 'pause' | 'dialogue' | 'craft' | 'help' | 'skillpicker' | 'reputation';
 
 export interface Settings {
-  quality: 'low' | 'medium' | 'high';
+  quality: 'low' | 'medium' | 'high' | 'ultra';
   cameraSens: number;
   inversion: boolean;
   music: number;
@@ -168,7 +168,7 @@ export interface Settings {
   uiScale: number;
   renderScale: number;
   leftHanded: boolean;
-  graphics?: { quality: 'low' | 'medium' | 'high'; fps: number; vsync: boolean };
+  graphics?: { quality: 'low' | 'medium' | 'high' | 'ultra'; fps: number; vsync: boolean };
   audio?: { master: number; music: number; sfx: number; voice: number };
   controls?: { cameraSens: number; inversion: boolean; touchSens: number; autoSprint: boolean; leftHanded: boolean };
   accessibility?: MobileA11y;

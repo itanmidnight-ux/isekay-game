@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type DetailQuality = 'low' | 'medium' | 'high';
+export type DetailQuality = 'low' | 'medium' | 'high' | 'ultra';
 
 interface DetailSet {
   readonly id: string;
@@ -46,7 +46,7 @@ export function useWorldDetail(material: THREE.MeshStandardMaterial, id: string,
   // Each live material only pins its own region. Decode map pairs serially to bound
   // startup memory, and resize on upload so the full masters stay on disk.
   const touch = navigator.maxTouchPoints > 0 || /Android/i.test(navigator.userAgent);
-  const size = quality === 'low' ? 256 : quality === 'medium' ? 512 : touch ? 1024 : 2048;
+  const size = quality === 'low' ? 256 : quality === 'medium' ? 512 : touch && quality !== 'ultra' ? 1024 : 2048;
   const key = `${id}:${size}`;
   let set = active.get(key);
   if (!set) {

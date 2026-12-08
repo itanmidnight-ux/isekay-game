@@ -42,7 +42,7 @@ export class GameLoop {
     if (steps === this.maxStepsPerFrame && this.accumulator >= this.stepSeconds) {
       this.accumulator %= this.stepSeconds;
     }
-    this.render(this.accumulator / this.stepSeconds, delta);
+    this.render(this.accumulator / this.stepSeconds, Math.max(0, frameSeconds));
   }
 
   private onFrame = (timestamp: number) => {

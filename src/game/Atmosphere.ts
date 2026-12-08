@@ -1,3 +1,4 @@
+import { proceduralSky, skyWeather } from '../render/SkyReflections';
 import * as THREE from 'three';
 import type { RegionDef } from '../data/types';
 import { hash, mulberry32, clamp } from '../core/MathUtils';
@@ -77,6 +78,8 @@ interface AtmosphereUpdate {
 export class WorldAtmosphere {
   private readonly moon: THREE.DirectionalLight;
   private readonly sunDisc: THREE.Mesh;
+  private readonly dome = proceduralSky();
+  private readonly useDome: boolean;
   private readonly moonDisc: THREE.Mesh;
   private readonly lightning: THREE.PointLight;
   private readonly bolt: THREE.Line;
@@ -111,10 +114,11 @@ export class WorldAtmosphere {
     private readonly sun: THREE.DirectionalLight,
     private readonly sky: THREE.HemisphereLight,
     private readonly audio: AudioSystem,
-    quality: 'low' | 'medium' | 'high',
+    quality: 'low' | 'medium' | 'high' | 'ultra',
   ) {
+    this.useDome = quality !== 'low';
     const random = mulberry32(0x15a17);
-    const clusters = quality === 'low' ? 7 : quality === 'medium' ? 10 : 14;
+    const clusters = quality === 'low' ? 7 : quality === 'medium' ? 10 : quality === 'ultra' ? 18 : 14;
     this.cloudMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false });
     this.cloudLayer = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 7), this.cloudMaterial, clusters * 3);
     this.cloudLayer.frustumCulled = false;
@@ -166,7 +170,7 @@ export class WorldAtmosphere {
     this.scene.add(this.moon, this.moon.target);
     this.sunDisc = new THREE.Mesh(new THREE.SphereGeometry(0.9, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe5a3, toneMapped: false }));
     this.moonDisc = new THREE.Mesh(new THREE.SphereGeometry(0.72, 12, 8), new THREE.MeshBasicMaterial({ color: 0xdce6ff, toneMapped: false }));
-    this.scene.add(this.sunDisc, this.moonDisc);
+    this.scene.add(this.dome, this.sunDisc, this.moonDisc);
     this.lightning = new THREE.PointLight(0xdceaff, 0, 150, 1.7);
     this.lightning.castShadow = false;
     this.scene.add(this.lightning);
@@ -187,6 +191,7 @@ export class WorldAtmosphere {
     const solar = solarLightState(hour);
     const inDungeon = !!state.dungeon;
     const indoors = !!state.indoors || inDungeon;
+    this.dome.visible = !indoors && this.useDome;
     this.scene.environmentIntensity = inDungeon ? 0.08 : indoors ? 0.18 : 0.12 + solar.daylight * 0.38;
     if (inDungeon) {
       this.sun.intensity = 0.35;
@@ -240,7 +245,21 @@ export class WorldAtmosphere {
       this.scene.fog.density = 0.0037 + this.cloudCover * 0.0021 + (weather.key === 'fog' ? 0.003 : 0);
     }
 
-    this.updateClouds(player, elapsed, indoors, region);
+    this.dome.position.copy(player);
+    skyWeather.direction.copy(this.sun.position).sub(player).normalize();
+    skyWeather.horizon.copy(this.skyColor);
+    skyWeather.zenith.setHex(0x3b7eb9).lerp(this.nightColor, solar.night);
+    skyWeather.cover = this.cloudCover;
+    skyWeather.daylight = solar.daylight;
+    skyWeather.elapsed = elapsed;
+    const atmosphere = this.dome.material.uniforms;
+    atmosphere.cover.value = this.cloudCover;
+    atmosphere.daylight.value = solar.daylight;
+    atmosphere.time.value = elapsed;
+    if (this.useDome) {
+      this.sunDisc.visible = false;
+      this.cloudLayer.visible = false;
+    } else this.updateClouds(player, elapsed, indoors, region);
     this.updatePrecipitation(dt, elapsed, player, weather.key, indoors, region.id);
     this.updateLightning(dt, elapsed, weather.key, region.id, player, indoors);
     this.lastElapsed = elapsed;
@@ -364,7 +383,9 @@ export class WorldAtmosphere {
   }
 
   dispose() {
-    this.scene.remove(this.cloudLayer, this.rain, this.snow, this.moon, this.moon.target, this.sunDisc, this.moonDisc, this.lightning, this.bolt);
+    this.dome.geometry.dispose();
+    this.dome.material.dispose();
+    this.scene.remove(this.dome, this.cloudLayer, this.rain, this.snow, this.moon, this.moon.target, this.sunDisc, this.moonDisc, this.lightning, this.bolt);
     this.cloudLayer.geometry.dispose(); this.cloudMaterial.dispose();
     this.rain.geometry.dispose(); (this.rain.material as THREE.Material).dispose();
     this.snow.geometry.dispose(); (this.snow.material as THREE.Material).dispose();

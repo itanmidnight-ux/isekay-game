@@ -832,7 +832,7 @@ export class Panels {
     };
 
     list.appendChild(el('h3', { text: 'Juego', style: { margin: '4px 0 6px', color: '#e8c37a', fontSize: '0.95em' } }));
-    list.appendChild(selectRow('Calidad gráfica', s.quality, ['low', 'medium', 'high'], (v) => set('quality', v)));
+    list.appendChild(selectRow('Calidad gráfica', s.quality, ['low', 'medium', 'high', 'ultra'], (v) => set('quality', v)));
     list.appendChild(rangeRow('Sensibilidad de cámara', s.cameraSens, 0.2, 3, 0.05, (v) => v.toFixed(2), (v) => set('cameraSens', v)));
     list.appendChild(switchRow('Invertir eje Y', s.inversion, (v) => set('inversion', v)));
     list.appendChild(rangeRow('Música', s.music, 0, 1, 0.05, (v) => Math.round(v * 100) + '%', (v) => set('music', v)));

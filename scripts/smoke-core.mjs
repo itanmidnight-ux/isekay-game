@@ -180,7 +180,7 @@ loop.advance(1 / 120);
 assert.equal(fixedSteps.length, 1);
 loop.advance(1);
 assert.equal(fixedSteps.length, 6);
-assert.ok(renderedFrames.at(-1).frame <= 0.25);
+assert.equal(renderedFrames.at(-1).frame, 1, "renderer receives real time while fixed updates remain capped");
 assert.ok(renderedFrames.at(-1).alpha >= 0 && renderedFrames.at(-1).alpha < 1);
 assert.deepEqual(Array.from({ length: 5 }, (_, floor) => dungeonFloorTheme('dark', floor)), ['dark', 'fire', 'ruin', 'ice', 'cave']);
 assert.equal(dungeonFloorTheme('dark', 3), dungeonFloorTheme('dark', 3));
@@ -193,6 +193,7 @@ assert.equal(worldSectorQueue(0, 0, 1, 120, new Set(['0_0'])).some(sector => sec
 assert.deepEqual(worldQualityProfile('low'), { loadedRadius: 1, sectorSize: 160 });
 assert.deepEqual(worldQualityProfile('medium'), { loadedRadius: 2, sectorSize: 120 });
 assert.deepEqual(worldQualityProfile('high'), { loadedRadius: 3, sectorSize: 120 });
+assert.deepEqual(worldQualityProfile('ultra'), { loadedRadius: 4, sectorSize: 120 });
 assert.ok(streamQueue.findIndex(sector => sector.id === '1_0')
   < streamQueue.findIndex(sector => sector.id === '-1_0'));
 grid.insert({ id: 'wide', x: -32, z: -16, hw: 10, hd: 4 });
@@ -369,7 +370,8 @@ for (const [index, kind] of [...new Set(['castle', 'shop', 'smith', 'guild', 'in
 const river = riverSegment(-20, 10, 30, 40, 50, 12, 0x335577);
 river.geometry.computeBoundingBox();
 assert.ok(river.geometry.boundingBox.getCenter(new THREE.Vector3()).distanceTo(new THREE.Vector3(-5, 0, 30)) < 1e-5);
-assert.equal(river.geometry.index.count, 6, 'a water reach uses two triangles');
+assert.equal(river.geometry.index.count, 144, 'a 50 m water reach samples depth at a bounded mesh density');
+assert.equal(river.geometry.getAttribute('waterDepth').count, river.geometry.getAttribute('position').count);
 const lake = waterPlane(40, 0x335577);
 assert.equal(lake.material, river.material, 'water shares materials by color');
 assert.ok(lake.geometry instanceof THREE.CircleGeometry, 'lake follows its circular shoreline');

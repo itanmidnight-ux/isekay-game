@@ -205,6 +205,9 @@ try {
     }
   }
   await validateApkEntries(signed, detailFiles);
+  if (process.env.ISEKAI_STRICT_QUALITY === '1') {
+    run('python3', [join(root, 'scripts', 'quality-budget.py'), signed]);
+  }
   const size = (await stat(signed)).size;
   if (size <= 100_000_000) throw new Error(`La edición offline requiere más de 100 MB. APK: ${size} bytes.`);
   console.log(`Tamaño verificado: ${(size / 1_000_000).toFixed(2)} MB.`);
