@@ -1535,7 +1535,7 @@ class Game {
     const town = entry.route.towns[destination];
     const board = (cargo: boolean) => {
       if (!this.player || !this.caravans || this.caravans.nearby(this.player.root.position) !== entry ||
-          this.caravans.passenger || !entry.sample.waiting) return;
+          this.caravans.passenger || !entry.sample.ready) return;
       if (!cargo && !this.rpg.economy.spendGold(4)) {
         this.notify('El pasaje cuesta 4 monedas.', 'warn');
         return;
@@ -1549,10 +1549,10 @@ class Game {
       this.syncInventory();
       this.notify(`Subiste a la caravana hacia ${town}.`, 'info');
     };
-    this.mobile?.setDialogue(entry.route.driver, entry.sample.waiting
+    this.mobile?.setDialogue(entry.route.driver, entry.sample.ready
       ? `Llevo ${entry.route.cargo} a ${town}. Puedes viajar o ayudarme con la entrega.`
       : `Voy hacia ${town} con ${entry.route.cargo}. Puedes subir en la próxima parada.`, [
-      ...(entry.sample.waiting ? [
+      ...(entry.sample.ready ? [
         { text: 'Viajar · 4 monedas', onPick: () => board(false) },
         { text: 'Ayudar con la entrega · 8 monedas al llegar', onPick: () => board(true) },
       ] : []),
@@ -1565,9 +1565,9 @@ class Game {
     const entry = this.caravans?.entries.find(item => item.route.id === rider?.id);
     const p = this.player;
     if (!rider || !p || !entry) return;
-    p.root.position.copy(entry.cart.position);
+    p.root.position.copy(entry.group.position);
     p.root.position.y += 0.82;
-    this.playerSave!.position = entry.cart.position.toArray();
+    this.playerSave!.position = entry.group.position.toArray();
     if (entry.sample.waiting && entry.sample.origin === rider.destination) this.disembarkCaravan(true);
   }
 

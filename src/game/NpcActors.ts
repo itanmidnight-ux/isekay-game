@@ -557,8 +557,9 @@ export class NpcActors {
     eyes.castShadow = false;
     head.add(face, eyes);
     articulatedBody.add(head);
-    const limbs = limbParts.map(limb => {
+    const limbs = limbParts.map((limb, index) => {
       const mesh = mergedMesh(limb.parts, material);
+      mesh.name = 'npc-limb-' + index;
       mesh.geometry.translate(-limb.x, -limb.y, 0);
       mesh.position.set(limb.x, limb.y, 0);
       mesh.castShadow = false;

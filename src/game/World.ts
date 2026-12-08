@@ -1,3 +1,4 @@
+import { caravanPath } from './Caravans';
 import { CARAVAN_ROUTES } from '../data/caravanRoutes';
 import { ALDORIA_SETTLEMENTS } from '../data/aldoriaSettlements';
 import type { MobileMapTerrain } from '../ui/mobile/types';
@@ -118,6 +119,7 @@ export class World {
     this.generateRiversAndLakes();
     this.buildRoads();
     this.buildBridges();
+    this.buildCaravanRoadSurfaces();
     
     for (const town of TOWN_CENTERS.values()) {
       town.plateau = this.plateauHeight(town.x, town.z, regionAt(town.x, town.z));
@@ -388,9 +390,8 @@ export class World {
       network.push(TOWN_CENTERS.get(place.id)!);
     }
     for (const route of CARAVAN_ROUTES) {
-      for (let i = 1; i < route.stops.length; i++) {
-        this.roadSegments.push({ a: new THREE.Vector2(...route.stops[i - 1]), b: new THREE.Vector2(...route.stops[i]) });
-      }
+      const path = caravanPath(route);
+      for (let i = 1; i < path.length; i++) this.roadSegments.push({ a: path[i - 1], b: path[i] });
     }
     // Add secondary roads between nearby towns
     for (let i = 0; i < nodes.length; i++) {
@@ -403,6 +404,51 @@ export class World {
           });
         }
       }
+    }
+  }
+
+  private buildCaravanRoadSurfaces() {
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true, normalMap: getDetailTexture('terrain'), roughness: 0.98,
+      normalScale: new THREE.Vector2(0.19, 0.19), side: THREE.DoubleSide,
+    });
+    const lanes = [-2.65, -2.03, -1.16, -0.86, 0, 0.86, 1.16, 2.03, 2.65];
+    const shades = [0x8c8068, 0xa7987b, 0x76684f, 0x817256, 0xb4a487, 0x817256, 0x76684f, 0xa7987b, 0x8c8068];
+    const tint = shades.map(shade => new THREE.Color(shade));
+    for (const route of CARAVAN_ROUTES) {
+      const points = caravanPath(route);
+      const line = new THREE.CurvePath<THREE.Vector2>();
+      for (let i = 1; i < points.length; i++) line.add(new THREE.LineCurve(points[i - 1], points[i]));
+      const length = line.getLength();
+      const rows = line.getSpacedPoints(Math.ceil(length / 1.5));
+      const positions: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = [];
+      for (let row = 0; row < rows.length; row++) {
+        const point = rows[row];
+        const direction = rows[Math.min(row + 1, rows.length - 1)].clone().sub(rows[Math.max(0, row - 1)]).normalize();
+        for (let j = 0; j < lanes.length; j++) {
+          const x = point.x - direction.y * lanes[j];
+          const z = point.y + direction.x * lanes[j];
+          positions.push(x, this.height(x, z) + 0.085, z);
+          const color = tint[j];
+          colors.push(color.r, color.g, color.b);
+          uv.push(lanes[j] / 2, row * 0.5);
+          if (row > 0 && j > 0) {
+            const corner = row * lanes.length + j;
+            const previous = corner - lanes.length;
+            indices.push(corner, previous, previous - 1, corner, previous - 1, corner - 1);
+          }
+        }
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      const road = new THREE.Mesh(geometry, material);
+      road.name = `caravan-road:${route.id}`;
+      road.receiveShadow = true;
+      this.group.add(road);
     }
   }
 

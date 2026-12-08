@@ -1,5 +1,5 @@
 import { CARAVAN_ROUTES } from '../src/data/caravanRoutes.ts';
-import { caravanSample } from '../src/game/Caravans.ts';
+import { Caravans, caravanPath, caravanSample } from '../src/game/Caravans.ts';
 import { sweepMovement } from '../src/core/SweptMovement.ts';
 import assert from 'node:assert/strict';
 import { GameLoop } from '../src/core/GameLoop.ts';
@@ -380,11 +380,24 @@ for (const route of CARAVAN_ROUTES) {
   assert.deepEqual([start.x, start.z, start.waiting, start.origin], [...route.stops[0], true, 0]);
   assert.equal(moving.waiting, false);
   assert.ok(Math.abs(moving.distance - 20.25) < 0.001);
-  const distance = route.stops.slice(1).reduce((sum, [x, z], i) =>
-    sum + Math.hypot(x - route.stops[i][0], z - route.stops[i][1]), 0);
+  const path = caravanPath(route);
+  const distance = path.slice(1).reduce((sum, point, i) => sum + point.distanceTo(path[i]), 0);
   const arrival = caravanSample(route, 8 + distance / 4.5);
   assert.deepEqual([arrival.x, arrival.z, arrival.waiting, arrival.origin], [...route.stops.at(-1), true, 1]);
 }
+const caravans = new Caravans(new THREE.Group(), () => undefined);
+const firstWagon = caravans.entries[0];
+const caravanGround = (x, z) => x * 0.08 + z * 0.02;
+const witness = new THREE.Vector3(86, 5, 18);
+caravans.update(0, caravanGround, witness);
+assert.equal(firstWagon.team.length, 2);
+assert.equal(firstWagon.group.visible, true);
+assert.ok(firstWagon.team.every(horse => horse.legs.length === 4));
+const wheelAngle = firstWagon.wheels[0].wheel.rotation.z;
+caravans.update(12, caravanGround, witness);
+assert.notEqual(firstWagon.wheels[0].wheel.rotation.z, wheelAngle);
+assert.ok(firstWagon.team.some(horse => horse.legs.some(({ hip }) => Math.abs(hip.rotation.x) > 0.05)));
+assert.ok(Array.from(firstWagon.lines.array).every(Number.isFinite), 'harness follows each horse and the wagon');
 const aldoriaTowns = POIS.filter(poi => poi.region === 'aldoria' && poi.kind === 'town');
 assert.equal(aldoriaTowns.length, 24);
 assert.equal(aldoriaTowns.filter(poi => Town.specById(poi.id === 'aldoria_capital' ? 'aldoria' : poi.id)?.walled).length, 4);
