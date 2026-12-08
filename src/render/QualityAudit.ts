@@ -6,6 +6,7 @@ const directPrimitive = /^(Box|Sphere|Cylinder|Cone|Capsule|Icosahedron|Octahedr
 export function auditVisibleMeshes(scene: THREE.Scene, camera: THREE.Camera) {
   const primitives: string[] = [];
   const incompleteMaterials: string[] = [];
+  const materialIssues: Record<string, number> = {};
   const frustum = new THREE.Frustum().setFromProjectionMatrix(
     new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
   );
@@ -18,8 +19,12 @@ export function auditVisibleMeshes(scene: THREE.Scene, camera: THREE.Camera) {
     if (directPrimitive.test(node.geometry.type)) primitives.push(label);
     for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
       if (!(material instanceof THREE.MeshStandardMaterial) || !material.map ||
-          !material.normalMap || !material.roughnessMap || !material.aoMap) incompleteMaterials.push(label);
+          !material.normalMap || !material.roughnessMap || !material.aoMap) {
+        incompleteMaterials.push(label);
+        const key = `${material.type} / ${label}`;
+        materialIssues[key] = (materialIssues[key] ?? 0) + 1;
+      }
     }
   });
-  return { meshes, primitives, incompleteMaterials };
+  return { meshes, primitives, incompleteMaterials, materialIssues };
 }

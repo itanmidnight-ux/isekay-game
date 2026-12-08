@@ -55,10 +55,10 @@ export function useWorldDetail(material: THREE.MeshStandardMaterial, id: string,
     set = resource;
     loading = loading.then(async () => {
       if (!resource.materials.size) return;
-      const albedo = prepareTexture(await loadImage(`./world-detail/${resource.id}-albedo.png`), resource.size, true);
+      const albedo = prepareTexture(await loadImage(`./world-detail/${resource.id}-albedo.webp`), resource.size, true);
       try {
         if (!resource.materials.size) { albedo.dispose(); return; }
-        const normal = prepareTexture(await loadImage(`./world-detail/${resource.id}-normal.png`), resource.size, false);
+        const normal = prepareTexture(await loadImage(`./world-detail/${resource.id}-normal.webp`), resource.size, false);
         if (!resource.materials.size) { normal.dispose(); albedo.dispose(); return; }
         resource.textures = [albedo, normal];
         for (const target of resource.materials) apply(target, resource.textures);

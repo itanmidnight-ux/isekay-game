@@ -10,7 +10,7 @@ npm run build
 npm run build:apk
 ```
 
-`build:world-detail` requiere Python 3 y FFmpeg con libvorbis. Genera texturas originales de 2048 × 2048 y audio en `public/world-detail/`. El directorio generado se excluye de Git. El empaquetador comprueba que estén los 38 mapas y los seis ambientes y que la edición offline supere los 100 MB.
+`build:world-detail` requiere Python 3 y FFmpeg con libvorbis. Genera texturas originales WebP sin pérdida de 2048 × 2048 y audio en `public/world-detail/`. El directorio generado se excluye de Git. El empaquetador comprueba que estén los 38 mapas y los seis ambientes y que la edición offline supere los 100 MB.
 
 El último comando compila el contenedor WebView desde `android-apk/`, incluye el juego y los modelos 3D para uso sin conexión y escribe `ISEKAI.apk`. El manifiesto apunta a Android 14 y el mínimo es Android 8.0 (API 26). El empaquetador verifica la integridad del APK y sus firmas v2 y v3.
 

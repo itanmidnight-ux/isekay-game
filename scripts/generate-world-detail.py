@@ -92,7 +92,7 @@ def material(size, name, style, seed, palette):
     inv = 127.5 / np.sqrt(dx * dx + dy * dy + 1)
     normal = np.uint8(np.clip(np.stack((127.5 + dx * inv, 127.5 + dy * inv, 127.5 + inv), axis=-1), 0, 255))
     for kind, pixels in (("albedo", albedo), ("normal", normal)):
-        Image.fromarray(pixels).save(OUT / f"{name}-{kind}.png", compress_level=5)
+        Image.fromarray(pixels).save(OUT / f"{name}-{kind}.webp", lossless=True, method=4)
 
 def ambience(name, seed, seconds, color, calls=False):
     rate = 44100

@@ -13,7 +13,7 @@ import { ForgeOrderSystem } from '../src/systems/ForgeOrders.ts';
 import { ITEMS, RECIPES } from '../src/data/items.ts';
 import { GAME_VERSION } from '../src/data/types.ts';
 import { SurvivalSystem } from '../src/systems/Survival.ts';
-import { dungeonFloorBlueprint, dungeonFloorTheme } from '../src/game/Dungeon.ts';
+import { DungeonRoom, dungeonFloorBlueprint, dungeonFloorTheme } from '../src/game/Dungeon.ts';
 import { dungeonEncounterLevel, dungeonFloorLevelRange, scaleDungeonRewards } from '../src/systems/DungeonProgression.ts';
 import { DUNGEONS } from '../src/data/dungeons.ts';
 import { regionAt } from '../src/data/regions.ts';
@@ -26,7 +26,7 @@ import { villageReconstructionChoice } from '../src/systems/VillageReconstructio
 import { enemyCanSeeByFacing, isSceneObjectVisible, nearestVisibleEnemyTarget } from '../src/game/EnemyTargeting.ts';
 import { acceptsTouchRelease, responsivePadScale, UNIFIED_PAD_LAYOUT } from '../src/ui/mobile/UnifiedPad.ts';
 import { enemyAttackImpact, enemyAttackStyle, enemyAttackWindup, enemyBossPhase, enemyImpactRange, enemyTelegraphRadius } from '../src/systems/EnemyAttacks.ts';
-import { doorPromptState } from '../src/game/DoorSystem.ts';
+import { createDoorFromBuilding, doorPromptState } from '../src/game/DoorSystem.ts';
 import { dateAvailableToday, romanceStage, RomanceSystem } from '../src/systems/Romance.ts';
 import { locomotionProfile, terrainSpeedMultiplier } from '../src/systems/Locomotion.ts';
 import { npcRoutineWorldPoints } from '../src/game/NpcLocation.ts';
@@ -67,7 +67,7 @@ import { getDetailTexture } from '../src/render/Materials.ts';
 import { creatureAssetForEnemyId, raceAssetForNpc } from '../src/loaders/CreatureAssets.ts';
 import { disposeTintedGLBMaterials, tintGLBModel } from '../src/loaders/GLBLoader.ts';
 import * as THREE from 'three';
-import { dungeonEntrance, pineTree, broadTree, riverSegment, waterPlane } from '../src/world/Build.ts';
+import { bridgeGroup, dungeonEntrance, pineTree, broadTree, riverSegment, waterPlane } from '../src/world/Build.ts';
 import { advanceWorldClock, REAL_SECONDS_PER_GAME_HOUR, solarLightState, weatherAt } from '../src/game/Atmosphere.ts';
 import { ENEMY_GLB_REGISTRY } from '../src/loaders/EnemyGLBRegistry.ts';
 import { access } from 'node:fs/promises';
@@ -346,6 +346,29 @@ assert.ok(stepDoorProgress(0, 1, 1 / 60) > 0);
 assert.equal(stepDoorProgress(0.94, 1, 1), 1);
 assert.equal(exitDoorBlocks(0, 6.25, 0.35, false), true);
 assert.equal(exitDoorBlocks(0, 6.25, 0.35, true), false);
+function assertPbrMeshes(group, label) {
+  let count = 0;
+  group.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    count++;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      assert.ok(material instanceof THREE.MeshStandardMaterial && material.map && material.normalMap &&
+        material.roughnessMap && material.aoMap, `${label}: ${material.type} / ${object.geometry.type}`);
+    }
+  });
+  assert.ok(count > 0, `${label} renders meshes`);
+}
+
+for (const style of ['wood', 'stone', 'rope']) assertPbrMeshes(bridgeGroup(16, 4, style), style);
+assertPbrMeshes(createDoorFromBuilding('test', new THREE.Vector3(), 0).doorMesh, 'fallback door');
+const dungeonMaterialScene = new THREE.Scene();
+for (const definition of Object.values(DUNGEONS)) {
+  const room = new DungeonRoom(dungeonMaterialScene, definition, 0);
+  room.setPortalOpen(true);
+  assertPbrMeshes(room.group, definition.id);
+  room.dispose(dungeonMaterialScene);
+}
 const interiorScene = new THREE.Scene();
 const interiorManager = new InteriorManager(interiorScene);
 for (const [index, kind] of [...new Set(['castle', 'shop', 'smith', 'guild', 'inn', 'temple', 'chapel', 'barn', 'warehouse', 'alchemy', 'training', 'house'])].entries()) {
@@ -356,6 +379,7 @@ for (const [index, kind] of [...new Set(['castle', 'shop', 'smith', 'guild', 'in
   interiorManager.enter(visit, player);
   assert.equal(interiorManager.current?.buildingId, visit.buildingId);
   assert.equal(interiorManager.group.visible, true);
+  assertPbrMeshes(interiorManager.group, kind);
   assert.equal(interiorManager.collide(player.position.x, player.position.z, 0.35), false, `${kind} spawn must be walkable`);
   if (kind === 'house') assert.equal(interiorManager.collide(0, interiorManager.exitPosition.z, 0.32), true);
   interiorManager.openExitDoor();
@@ -424,6 +448,7 @@ let generatedTownDoorCount = 0;
 let townUsesTexturedPbr = false;
 for (const townSpec of Town.specs()) {
   const { instance, group } = Town.build(townSpec, () => 0);
+  assertPbrMeshes(group, townSpec.id);
   assert.equal(instance.gates.length, townSpec.walled ? 4 : 0);
   assert.equal(instance.colliders.filter(collider => collider.gateId !== undefined).length, instance.gates.length);
   if (townSpec.id === 'aldoria') assert.ok(instance.anchors.has('bakery'));

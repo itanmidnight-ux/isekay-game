@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import { transform, box, cyl, mergedMesh, sph, type Part } from '../world/Build';
 import { applyMasonryUV, masonryMaterial } from '../render/Materials';
@@ -129,7 +130,7 @@ export class DungeonRoom {
     applyMasonryUV(staticMesh.geometry);
     staticMesh.castShadow = false;
     this.group.add(staticMesh);
-    const flameMesh = mergedMesh(flames, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+    const flameMesh = mergedMesh(flames, finishSurface(new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xff481a, emissiveIntensity: 1.2 }), 'stone'));
     this.group.add(flameMesh);
     for (const [x, z] of [[0, 12], [-12, -8], [12, -8], [0, -34]] as const) {
       const light = new THREE.PointLight(theme.glow, 15, 18, 2);
@@ -137,14 +138,14 @@ export class DungeonRoom {
     }
 
     this.portal.position.copy(this.next);
-    this.portalRing = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.12, 8, 28), new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: 0.32, toneMapped: false }));
+    this.portalRing = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.12, 8, 28), finishSurface(new THREE.MeshStandardMaterial({ color: theme.glow, emissive: theme.glow, emissiveIntensity: 1.3, transparent: true, opacity: 0.32 }), 'metal'));
     this.portalRing.position.y = 1.45; this.portal.add(this.portalRing);
-    this.portalVeil = new THREE.Mesh(new THREE.CircleGeometry(1.02, 28), new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false }));
+    this.portalVeil = new THREE.Mesh(new THREE.CircleGeometry(1.02, 28), finishSurface(new THREE.MeshStandardMaterial({ color: theme.glow, emissive: theme.glow, emissiveIntensity: 0.9, transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false }), 'water'));
     this.portalVeil.position.y = 1.45; this.portal.add(this.portalVeil);
     this.portalLight = new THREE.PointLight(theme.glow, 2.1, 12, 2);
     this.portalLight.position.y = 1.5; this.portal.add(this.portalLight); this.group.add(this.portal);
 
-    const exitRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 7, 22), new THREE.MeshBasicMaterial({ color: 0x75e69a, toneMapped: false }));
+    const exitRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 7, 22), finishSurface(new THREE.MeshStandardMaterial({ color: 0x75e69a, emissive: 0x75e69a, emissiveIntensity: 1.2 }), 'metal'));
     exitRing.position.copy(this.exit); exitRing.position.y = 0.06; exitRing.rotation.x = Math.PI / 2; this.group.add(exitRing);
     this.buildSecretChest(theme.accent);
     this.buildCheckpoint(theme.glow, theme.accent);
@@ -260,8 +261,8 @@ export class DungeonRoom {
 
   private buildSecretChest(color: number) {
     this.chestMesh.position.copy(this.secretChest); this.chestMesh.position.y = 0.15;
-    const wood = new THREE.MeshStandardMaterial({ color: 0x573522, roughness: 0.76 });
-    const metal = new THREE.MeshStandardMaterial({ color, metalness: 0.72, roughness: 0.3, emissive: color, emissiveIntensity: 0.18 });
+    const wood = finishSurface(new THREE.MeshStandardMaterial({ color: 0x573522, roughness: 0.76 }), 'wood');
+    const metal = finishSurface(new THREE.MeshStandardMaterial({ color, metalness: 0.72, roughness: 0.3, emissive: color, emissiveIntensity: 0.18 }), 'metal');
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.78), wood); body.position.y = 0.35; body.castShadow = true; this.chestMesh.add(body);
     const lid = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.18, 0.82), metal); lid.position.y = 0.78; lid.castShadow = true; this.chestMesh.add(lid);
     const band = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.75, 0.84), metal); band.position.set(0, 0.42, 0); this.chestMesh.add(band);
@@ -272,14 +273,14 @@ export class DungeonRoom {
 
   private buildCheckpoint(glow: number, stone: number) {
     this.checkpointFire.position.copy(this.checkpoint);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.16, 7, 18), new THREE.MeshStandardMaterial({ color: stone, roughness: 0.92 }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.16, 7, 18), finishSurface(new THREE.MeshStandardMaterial({ color: stone, roughness: 0.92 }), 'stone'));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.18; this.checkpointFire.add(ring);
     for (let i = 0; i < 5; i++) {
       const angle = i * Math.PI * 2 / 5;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), new THREE.MeshStandardMaterial({ color: stone, roughness: 1 }));
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), finishSurface(new THREE.MeshStandardMaterial({ color: stone, roughness: 1 }), 'stone'));
       rock.position.set(Math.cos(angle) * 0.78, 0.18, Math.sin(angle) * 0.78); this.checkpointFire.add(rock);
     }
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.8, 7), new THREE.MeshBasicMaterial({ color: glow, transparent: true, opacity: 0.82, toneMapped: false }));
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.8, 7), finishSurface(new THREE.MeshStandardMaterial({ color: glow, emissive: glow, emissiveIntensity: 1.35, transparent: true, opacity: 0.82, depthWrite: false }), 'stone'));
     flame.position.y = 0.75; this.checkpointFlame.add(flame);
     this.checkpointLight = new THREE.PointLight(glow, 1.8, 9, 2);
     this.checkpointLight.position.y = 1.2; this.checkpointFlame.add(this.checkpointLight);
@@ -294,8 +295,8 @@ export class DungeonRoom {
 
   setPortalOpen(open: boolean) {
     this.portalOpen = open;
-    (this.portalRing.material as THREE.MeshBasicMaterial).opacity = open ? 0.9 : 0.32;
-    (this.portalVeil.material as THREE.MeshBasicMaterial).opacity = open ? 0.24 : 0.045;
+    (this.portalRing.material as THREE.MeshStandardMaterial).opacity = open ? 0.9 : 0.32;
+    (this.portalVeil.material as THREE.MeshStandardMaterial).opacity = open ? 0.24 : 0.045;
   }
 
   setSecretClaimed(claimed: boolean) { this.chestMesh.visible = !claimed; }

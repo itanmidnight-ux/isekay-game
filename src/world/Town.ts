@@ -1108,9 +1108,11 @@ function timberShell(w: number, d: number, h: number, st: StylePalette) {
 }
 
 function addTextSign(group: THREE.Group, text: string, color: number, width: number, y: number, z: number) {
-  const material = new THREE.MeshBasicMaterial({
-    map: makeTextTexture(text, '#ffe8b8', 32), transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
-  });
+  const map = makeTextTexture(text, '#ffe8b8', 32);
+  const material = finishSurface(new THREE.MeshStandardMaterial({
+    map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.8,
+    transparent: true, side: THREE.DoubleSide, depthWrite: false,
+  }), 'wood');
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(width, width * 0.25), material);
   sign.position.set(0, y, z);
   group.add(sign);

@@ -13,10 +13,10 @@ if (!gameUrl) {
   server = createServer(async (request, response) => {
     if (request.url?.split('?')[0] === '/index.html') response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
     else if (request.url === '/manifest.webmanifest') response.writeHead(200, { 'Content-Type': 'application/manifest+json' }).end(manifest);
-    else if (/^\/world-detail\/[a-z_]+(?:-(?:albedo|normal))?\.(?:png|ogg)$/.test(request.url)) {
+    else if (/^\/world-detail\/[a-z_]+(?:-(?:albedo|normal))?\.(?:webp|ogg)$/.test(request.url)) {
       try {
         const asset = await readFile('dist' + request.url);
-        response.writeHead(200, { 'Content-Type': request.url.endsWith('.png') ? 'image/png' : 'audio/ogg' }).end(asset);
+        response.writeHead(200, { 'Content-Type': request.url.endsWith('.webp') ? 'image/webp' : 'audio/ogg' }).end(asset);
       } catch {
         response.writeHead(404).end();
       }
@@ -147,7 +147,7 @@ try {
   results.gameStarted = true;
   const requireDetail = process.env.ISEKAI_REQUIRE_DETAIL === '1';
   if (requireDetail) {
-    await waitFor(`['aldoria-albedo.png', 'aldoria-normal.png'].every(name =>
+    await waitFor(`['aldoria-albedo.webp', 'aldoria-normal.webp'].every(name =>
       performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/world-detail/' + name) && entry.decodedBodySize > 0))`, 30000);
     results.offlineTerrainLoaded = true;
   }

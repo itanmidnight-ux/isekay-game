@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 import * as THREE from 'three';
 import { hash, mulberry32 } from '../core/MathUtils';
 
@@ -19,7 +20,7 @@ export class MiningSystem {
   private deposits: Deposit[] = [];
   private rocks = new THREE.DodecahedronGeometry(0.62, 0);
   private crystal = new THREE.OctahedronGeometry(0.38, 0);
-  private rockMaterial = new THREE.MeshStandardMaterial({ color: 0x625d59, roughness: 0.94 });
+  private rockMaterial = finishSurface(new THREE.MeshStandardMaterial({ color: 0x625d59, roughness: 0.94 }), 'stone');
   private oreMaterials = new Map<OreTier, THREE.MeshStandardMaterial>();
 
   constructor(scene: THREE.Scene, private groundHeight: (x: number, z: number) => number) {
@@ -45,7 +46,7 @@ export class MiningSystem {
   private material(ore: OreTier) {
     let material = this.oreMaterials.get(ore);
     if (!material) {
-      material = new THREE.MeshStandardMaterial({ color: ORE_COLORS[ore], roughness: 0.3, metalness: 0.58, emissive: ORE_COLORS[ore], emissiveIntensity: 0.18 });
+      material = finishSurface(new THREE.MeshStandardMaterial({ color: ORE_COLORS[ore], roughness: 0.3, metalness: 0.58, emissive: ORE_COLORS[ore], emissiveIntensity: 0.18 }), 'metal');
       this.oreMaterials.set(ore, material);
     }
     return material;

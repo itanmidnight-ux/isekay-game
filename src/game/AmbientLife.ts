@@ -1,3 +1,4 @@
+import { finishSurface } from '../render/TextureGen';
 // ============================================================================
 //  ISEKAI — Vida ambiental: animales, pájaros y vecinos que pasean
 //
@@ -132,7 +133,7 @@ export class AmbientLife {
       wingR.add(this.createWing(wingSpan * s, def.body, 1));
       body.add(wingL, wingR);
       body.userData.wings = [wingL, wingR];
-      const mesh = mergedMesh(parts, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+      const mesh = mergedMesh(parts, finishSurface(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }), 'fur'));
       mesh.castShadow = false;
       body.add(mesh);
     } else if (def.kind === 'rabbit') {
@@ -302,7 +303,7 @@ export class AmbientLife {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 0.75, 0.7, 0, 0, 0.25], 2));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     geo.computeVertexNormals();
-    return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, vertexColors: false, side: THREE.DoubleSide }));
+    return new THREE.Mesh(geo, finishSurface(new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide }), 'scales'));
   }
 
   private createEar(side: number, scale: number, color: number): THREE.Mesh {
@@ -315,7 +316,7 @@ export class AmbientLife {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute([0.5, 1, 0, 0, 1, 0], 2));
     geo.setIndex([0, 1, 2]);
     geo.computeVertexNormals();
-    return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+    return new THREE.Mesh(geo, finishSurface(new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide }), 'fabric'));
   }
 
   private createAntler(side: number, scale: number): THREE.Mesh {
@@ -336,7 +337,7 @@ export class AmbientLife {
     }
     geo.setIndex(indices);
     geo.computeVertexNormals();
-    return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xc8b898, side: THREE.DoubleSide }));
+    return new THREE.Mesh(geo, finishSurface(new THREE.MeshStandardMaterial({ color: 0xc8b898, side: THREE.DoubleSide }), 'fur'));
   }
 
   private createLeg(len: number, bodyColor: number, accentColor: number): THREE.Mesh {
@@ -344,12 +345,12 @@ export class AmbientLife {
     parts.push(cyl(0.045, 0.05, len * 0.55, 4, 0, -len * 0.27, 0, bodyColor));
     parts.push(cyl(0.04, 0.045, len * 0.45, 4, 0, -len * 0.75, 0, bodyColor));
     parts.push(box(0.1, 0.06, 0.12, 0, -len, 0.03, accentColor));
-    return mergedMesh(parts, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    return mergedMesh(parts, finishSurface(new THREE.MeshStandardMaterial({ vertexColors: true }), 'fur'));
   }
 
   private createTail(len: number, color: number, kind: CreatureKind): THREE.Mesh {
     const geo = new THREE.ConeGeometry(0.06, len, 6);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+    const mesh = new THREE.Mesh(geo, finishSurface(new THREE.MeshStandardMaterial({ color }), 'scales'));
     mesh.rotation.x = -Math.PI / 2;
     if (kind === 'fox') mesh.scale.set(1, 1.5, 1);
     return mesh;

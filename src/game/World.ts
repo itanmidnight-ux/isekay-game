@@ -429,6 +429,7 @@ export class World {
       vertexColors: true, normalMap: getDetailTexture('terrain'), roughness: 0.98,
       normalScale: new THREE.Vector2(0.19, 0.19), side: THREE.DoubleSide,
     });
+    finishSurface(material, 'stone');
     useWorldDetail(material, 'road', this.settings.quality);
     const lanes = [-2.65, -2.03, -1.16, -0.86, 0, 0.86, 1.16, 2.03, 2.65];
     const shades = [0x8c8068, 0xa7987b, 0x76684f, 0x817256, 0xb4a487, 0x817256, 0x76684f, 0xa7987b, 0x8c8068];

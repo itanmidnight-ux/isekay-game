@@ -666,7 +666,7 @@ export function campfire(): THREE.Group {
   }
   parts.push(cyl(0.62, 0.7, 0.1, 8, 0, 0.03, 0, 0x3a3a3a));
   g.add(mergedMesh(parts, surfaceMaterial()));
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.9, 6), new THREE.MeshBasicMaterial({ color: 0xffa53a, transparent: true, opacity: 0.9, toneMapped: false }));
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.9, 6), finishSurface(new THREE.MeshStandardMaterial({ color: 0xffa53a, emissive: 0xff7929, emissiveIntensity: 1.4, transparent: true, opacity: 0.9, depthWrite: false }), 'fabric'));
   flame.position.y = 0.55; flame.name = 'flame'; g.add(flame);
   const l = new THREE.PointLight(0xff8a3a, 2.2, 10); l.position.y = 0.9; l.name = 'firelight'; g.add(l);
   return g;
@@ -1152,6 +1152,7 @@ export function bridgeGroup(length: number, width: number, style: 'wood' | 'ston
     normalMap: style === 'stone' ? getDetailTexture('stone') : getDetailTexture('wood'),
   });
 
+  finishSurface(mat, style === 'stone' ? 'stone' : 'wood');
   const deckGeo = new THREE.BoxGeometry(width, 0.5, length);
   const deck = new THREE.Mesh(deckGeo, mat);
   deck.position.set(0, 0.25, 0);
@@ -1168,7 +1169,7 @@ export function bridgeGroup(length: number, width: number, style: 'wood' | 'ston
     group.add(support);
   }
 
-  const railingMat = new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8 });
+  const railingMat = finishSurface(new THREE.MeshStandardMaterial({ color: 0x3a2c27, roughness: 0.8 }), 'wood');
   const postGeo = new THREE.CylinderGeometry(0.15, 0.15, 1.2, 6);
   const railGeo = new THREE.BoxGeometry(0.18, 0.12, length);
   for (let side of [-1, 1]) {

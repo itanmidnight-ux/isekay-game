@@ -479,7 +479,7 @@ export class NpcActors {
         wingGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 0.75, 0.7, 0, 0, 0.25], 2));
         wingGeo.setIndex([0, 1, 2, 0, 2, 3]);
         wingGeo.computeVertexNormals();
-        wing.add(new THREE.Mesh(wingGeo, new THREE.MeshLambertMaterial({ color: demonWing, side: THREE.DoubleSide })));
+        wing.add(new THREE.Mesh(wingGeo, finishSurface(new THREE.MeshStandardMaterial({ color: demonWing, side: THREE.DoubleSide }), 'leather')));
         body.add(wing);
         proceduralRaceDecor.push(wing);
       }
@@ -574,7 +574,7 @@ export class NpcActors {
     if (guard) {
       saluteArm = new THREE.Group();
       saluteArm.position.set(0.33, 1.16, 0.02);
-      const vambrace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), new THREE.MeshLambertMaterial({ color: metal }));
+      const vambrace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), finishSurface(new THREE.MeshStandardMaterial({ color: metal, metalness: 0.6, roughness: 0.52 }), 'metal'));
       vambrace.position.y = -0.2;
       vambrace.castShadow = true;
       saluteArm.add(vambrace);

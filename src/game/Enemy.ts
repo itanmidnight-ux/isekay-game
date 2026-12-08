@@ -12,10 +12,10 @@ import { EntityComponent, gameplayEntityStore } from '../core/ECS';
 import { enemyAttackWindup, enemyTelegraphRadius } from '../systems/EnemyAttacks';
 
 const TELEGRAPH_GEOMETRY = new THREE.RingGeometry(0.84, 1, 36);
-const TELEGRAPH_MATERIAL = new THREE.MeshBasicMaterial({
+const TELEGRAPH_MATERIAL = finishSurface(new THREE.MeshStandardMaterial({
   color: 0xff4b35, transparent: true, opacity: 0.28, side: THREE.DoubleSide,
-  depthWrite: false, toneMapped: false,
-});
+  depthWrite: false, emissive: 0xff4b35, emissiveIntensity: 1.2,
+}), 'stone');
 
 function enemyVisualAsset(def: EnemyDef): GLBAssetConfig | undefined {
   const asset = creatureAssetForEnemyId(def.id);

@@ -72,15 +72,17 @@ async function copyWorldDetail() {
     throw new Error('Genera los recursos offline con npm run build:world-detail antes de compilar Vite.', { cause: error });
   }
   const required = [
-    ...manifest.materials.flatMap(id => [`${id}-albedo.png`, `${id}-normal.png`]),
+    ...manifest.materials.flatMap(id => [`${id}-albedo.webp`, `${id}-normal.webp`]),
     ...manifest.ambiences.map(id => id + '.ogg'),
   ];
   if (new Set(required).size !== 44) throw new Error('El catálogo offline debe tener 38 mapas y 6 paisajes sonoros.');
-  for (const file of required) {
+  const destination = join(staging, 'assets', 'world-detail');
+  await mkdir(destination, { recursive: true });
+  for (const file of [...required, 'manifest.json']) {
     const data = await stat(join(detail, file));
     if (!data.isFile() || data.size <= 0) throw new Error('Recurso offline incompleto: ' + file);
+    await copyFile(join(detail, file), join(destination, file));
   }
-  await cp(detail, join(staging, 'assets', 'world-detail'), { recursive: true });
   return required.map(file => 'assets/world-detail/' + file);
 }
 

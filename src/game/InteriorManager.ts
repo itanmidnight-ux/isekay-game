@@ -161,8 +161,8 @@ export class InteriorManager {
     useWorldDetail(brick, 'masonry');
     useWorldDetail(linen, 'linen');
     useWorldDetail(cloth, 'linen');
-    const iron = new THREE.MeshStandardMaterial({ color: 0x494340, metalness: 0.48, roughness: 0.64 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.7, roughness: 0.31 });
+    const iron = finishSurface(new THREE.MeshStandardMaterial({ color: 0x494340, metalness: 0.48, roughness: 0.64 }), 'metal');
+    const glass = finishSurface(new THREE.MeshStandardMaterial({ color: 0xb5cee0, emissive: 0x779caf, emissiveIntensity: 0.7, roughness: 0.31 }), 'water');
     const box = (width: number, height: number, depth: number, x: number, y: number, z: number, material: THREE.Material, parent: THREE.Object3D = this.group) => {
       if (material instanceof THREE.MeshStandardMaterial && !material.aoMap) finishSurface(material, 'wood');
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
@@ -209,7 +209,7 @@ export class InteriorManager {
     for (const side of [-1, 1]) box(0.22, 0.83, 0.54, hearthX + side * 0.42, 0.56, hearthZ, brick);
     box(1.09, 0.19, 0.6, hearthX, 1.02, hearthZ, brick);
     box(0.66, 1.73, 0.24, hearthX, 1.92, -d + 0.2, brick);
-    const embers = new THREE.MeshBasicMaterial({ color: 0xff803a });
+    const embers = finishSurface(new THREE.MeshStandardMaterial({ color: 0xff803a, emissive: 0xff6319, emissiveIntensity: 1.2 }), 'stone');
     for (const offset of [-0.18, 0, 0.19]) box(0.13, 0.08, 0.24, hearthX + offset, 0.19, hearthZ, embers);
     this.hearth = new THREE.PointLight(0xff9b57, 12, 7, 2);
     this.hearth.position.set(hearthX, 0.42, hearthZ + 0.18);
@@ -304,7 +304,7 @@ export class InteriorManager {
       const inset = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1.45, 0.055), insetMaterial);
       inset.position.set(1.94, y, 0.08); door.add(inset);
     }
-    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd5ad5d, metalness: 0.76, roughness: 0.3 }));
+    const handle = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), finishSurface(new THREE.MeshStandardMaterial({ color: 0xd5ad5d, metalness: 0.76, roughness: 0.3 }), 'metal'));
     handle.position.set(3.55, 2.0, 0.13); door.add(handle);
     this.group.add(door);
     this.exitDoor = door;
@@ -348,9 +348,9 @@ export class InteriorManager {
       this.features.push({ id: 'anvil', label: 'Usar el yunque · Encargar equipo', x: 5.7, z: -3.4 });
       addBox(2.2, 1.6, 1.5, -5.7, 0.8, -4.6, darkWood);
       block(-5.7, -4.6, 1.2, 0.9);
-      addBox(1.7, 0.65, 1.15, -5.7, 1.8, -4.6, new THREE.MeshStandardMaterial({ color: 0x3f3333, roughness: 0.56, metalness: 0.3 }));
+      addBox(1.7, 0.65, 1.15, -5.7, 1.8, -4.6, finishSurface(new THREE.MeshStandardMaterial({ color: 0x3f3333, roughness: 0.56, metalness: 0.3 }), 'metal'));
       addBox(0.6, 0.45, 0.85, -5.7, 2.35, -4.6, brass);
-      const fire = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff6929 }));
+      const fire = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 8), finishSurface(new THREE.MeshStandardMaterial({ color: 0xff6929, emissive: 0xff4b16, emissiveIntensity: 1.5 }), 'stone'));
       fire.position.set(-5.7, 2.3, -4.6); this.group.add(fire);
       addBox(1.1, 0.58, 0.8, 5.7, 0.52, -4.7, brass);
       block(5.7, -4.7, 0.8, 0.55);
@@ -370,7 +370,7 @@ export class InteriorManager {
           addBox(1.7, 0.13, 0.68, x, y, -4.45, shelfMaterial);
           for (let i = -1; i <= 1; i++) {
             if (kind === 'alchemy') {
-              const jar = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 8), new THREE.MeshStandardMaterial({ color: [0x49a778, 0x5794d1, 0xb04b78][(i + 1) % 3], roughness: 0.22, metalness: 0.08, transparent: true, opacity: 0.86 }));
+              const jar = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 8), finishSurface(new THREE.MeshStandardMaterial({ color: [0x49a778, 0x5794d1, 0xb04b78][(i + 1) % 3], roughness: 0.22, metalness: 0.08, transparent: true, opacity: 0.86 }), 'water'));
               jar.position.set(x + i * 0.42, y + 0.34, -4.38); this.group.add(jar);
               addCylinder(0.12, 0.16, x + i * 0.42, y + 0.56, -4.38, brass);
             } else addBox(0.48, 0.54, 0.42, x + i * 0.43, y + 0.33, -4.38, i === 0 ? brass : wood);
@@ -421,7 +421,7 @@ export class InteriorManager {
         }
       }
       for (const [x, z] of [[-6.7, -5.2], [-5.5, -5.2], [-6.7, -4.0], [-5.5, -4.0]] as const) {
-        const hay = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 0.8), new THREE.MeshStandardMaterial({ color: 0xb99a4c, roughness: 1 }));
+        const hay = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.72, 0.8), finishSurface(new THREE.MeshStandardMaterial({ color: 0xb99a4c, roughness: 1 }), 'fabric'));
         hay.position.set(x, 0.36, z); hay.rotation.y = (x + z) * 0.03; hay.castShadow = true; this.group.add(hay);
         block(x, z, 0.48, 0.42);
       }
@@ -487,7 +487,12 @@ export class InteriorManager {
     ctx.fillStyle = '#fff0d3'; ctx.font = 'bold 30px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(text.replace('\n', ' · ').slice(0, 32), 256, 64);
     const texture = new THREE.CanvasTexture(canvas);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshBasicMaterial({ map: texture }));
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const material = finishSurface(new THREE.MeshStandardMaterial({
+      map: texture, emissiveMap: texture, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.84,
+    }), 'wood');
+    material.addEventListener('dispose', () => texture.dispose());
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), material);
     sign.rotation.y = Math.PI; return sign;
   }
 
