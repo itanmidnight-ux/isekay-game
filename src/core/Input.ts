@@ -44,6 +44,7 @@ export class Input {
   private bind() {
     const c = this.canvas;
     window.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || e.target instanceof Element && e.target.closest('[role="dialog"], .mui-dialogue')) return;
       if (e.code === 'Tab' || e.code === 'Space') e.preventDefault();
       if (this.keys.has(e.code)) return;
       this.keys.add(e.code);

@@ -245,17 +245,18 @@ export class UnifiedPad {
 
   /** Actualiza las habilidades mostradas en las ranuras 1-4. */
   setSkills(skills: MobileSkillSlot[]) {
+    this.opts.skills = skills;
     for (let i = 0; i < this.skillSlots.length; i++) {
       const btn = this.skillSlots[i];
       const iconEl = btn.querySelector('.mui-upad-skill-icon') as HTMLElement;
-      const cdEl = btn.querySelector('.mui-upad-skill-cd') as HTMLElement;
       const manaEl = btn.querySelector('.mui-upad-skill-mana') as HTMLElement;
       const s = skills[i];
+      btn.toggleAttribute('data-empty', !s);
       if (!s) {
-        iconEl.textContent = '·';
-        cdEl.textContent = '';
+        iconEl.textContent = '+';
+        this.updateSkillCooldown(i, 0, 0);
         manaEl.textContent = '';
-        btn.setAttribute('aria-label', 'Habilidad ' + (i + 1) + ' vacía');
+        btn.setAttribute('aria-label', 'Equipar habilidad ' + (i + 1));
         btn.removeAttribute('aria-disabled');
         continue;
       }

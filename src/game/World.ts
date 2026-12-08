@@ -1,3 +1,4 @@
+import { ALDORIA_SETTLEMENTS } from '../data/aldoriaSettlements';
 import type { MobileMapTerrain } from '../ui/mobile/types';
 import * as THREE from 'three';
 import { REGIONS, POIS, regionAt, regionById, poiById } from '../data/regions';
@@ -332,6 +333,8 @@ export class World {
     let f = 0;
     for (const seg of this.roadSegments) {
       const ax = seg.a.x, az = seg.a.y, bx = seg.b.x, bz = seg.b.y;
+      if (x < Math.min(ax, bx) - 9 || x > Math.max(ax, bx) + 9 ||
+          z < Math.min(az, bz) - 9 || z > Math.max(az, bz) + 9) continue;
       const dx = bx - ax, dz = bz - az;
       const len2 = dx * dx + dz * dz;
       if (len2 < 1) continue;
@@ -370,6 +373,16 @@ export class World {
       const a = POIS.find(poi => poi.id === origin)?.pos ?? regionById('montanas_dragon').center;
       const b = POIS.find(poi => poi.id === destination)!.pos;
       this.roadSegments.push({ a: new THREE.Vector2(...a), b: new THREE.Vector2(...b) });
+    }
+    const network = ['aldoria', 'puente_cobre', 'valle_lino', 'molinos_vega', 'pueblo_roble']
+      .map(id => TOWN_CENTERS.get(id))
+      .filter((town): town is NonNullable<typeof town> => town !== undefined);
+    for (const place of ALDORIA_SETTLEMENTS) {
+      const [x, z] = place.pos;
+      const nearest = network.reduce((a, b) =>
+        (a.x - x) ** 2 + (a.z - z) ** 2 < (b.x - x) ** 2 + (b.z - z) ** 2 ? a : b);
+      this.roadSegments.push({ a: new THREE.Vector2(nearest.x, nearest.z), b: new THREE.Vector2(x, z) });
+      network.push(TOWN_CENTERS.get(place.id)!);
     }
     // Add secondary roads between nearby towns
     for (let i = 0; i < nodes.length; i++) {

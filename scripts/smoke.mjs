@@ -83,8 +83,9 @@ try {
       const bounds = document.querySelector('${selector}').getBoundingClientRect();
       return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
     })()`);
-    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchPoint] });
-    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const start = send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchPoint] });
+    const end = send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await Promise.all([start, end]);
   };
 
   const results = {};
@@ -143,6 +144,16 @@ try {
   results.safeSpawnInteract = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
 
   results.firstPerson = await evaluate(`document.querySelector('.mui-root').classList.contains('mui-fp') && !document.querySelector('.mui-cam-btn')`);
+  const manaText = 'document.querySelector(".mui-bar-mp")?.getAttribute("aria-valuenow")';
+  const initialMana = await evaluate(manaText);
+  await touch('.mui-upad-skill:not([data-empty])');
+  await waitFor(`Number(${manaText}) < Number(${JSON.stringify(initialMana)})`);
+  results.castConsumesMana = true;
+  await touch('.mui-upad-skill[data-empty]');
+  await waitFor(`document.querySelector('[aria-label="Cerrar Elegir habilidad"]')?.getBoundingClientRect().width > 0`);
+  results.skillPickerHidesCombat = await evaluate(combatHidden);
+  await touch('[aria-label="Cerrar Elegir habilidad"]');
+  await waitFor(`!(${combatHidden})`);
   await touch('[data-upad-id="attack"]');
   await sleep(900);
   await touch('[data-upad-id="heavy"]');
@@ -150,6 +161,7 @@ try {
   await touch('[data-upad-id="block"]');
   results.attackButtonsReleased = await evaluate(`[...document.querySelectorAll('[data-upad-id="attack"],[data-upad-id="heavy"],[data-upad-id="block"]')].every(btn => btn.getAttribute('aria-pressed') === 'false')`);
   await evaluate(`document.querySelector('[aria-label="Abrir mapa mundial"]').click()`);
+  results.mapHidesCombat = await evaluate(combatHidden);
   await waitFor(`document.querySelector('.mui-map-canvas')?.getContext('2d').getImageData(200, 200, 1, 1).data[3] === 255`);
   await evaluate(`document.querySelector('[aria-label="Centrar en jugador"]').click()`);
   await waitFor(`document.querySelector('.mui-touch').inert`);
@@ -162,6 +174,29 @@ try {
   await evaluate(`[...document.querySelectorAll('.mui-sheet button')].find(b => b.textContent.trim() === 'Guardar partida').click()`);
   await waitFor(`document.body.innerText.includes('Partida guardada en ranura 1')`);
   results.saved = true;
+  results.pauseHidesCombat = await evaluate(combatHidden);
+  const pauseClock = await evaluate(`document.querySelector('.mui-world-status').textContent`);
+  await sleep(1700);
+  results.pauseFreezesClock = pauseClock === await evaluate(`document.querySelector('.mui-world-status').textContent`);
+  const pauseShot = await send('Page.captureScreenshot', { format: 'png' });
+  await writeFile('/tmp/opencode/isekai-pause.png', Buffer.from(pauseShot.data, 'base64'));
+  await evaluate(`document.querySelector('[aria-label="Cerrar Menú"]').click()`);
+  await waitFor(`!(${combatHidden})`);
+  await touch('[aria-label="Abrir menú"]');
+  await evaluate(`[...document.querySelectorAll('[role="dialog"] .mui-card')]
+    .find(button => button.getBoundingClientRect().width > 0 && button.querySelector('.mui-card-title')?.textContent === 'Inventario').click()`);
+  await waitFor(`document.querySelector('[aria-label="Cerrar Inventario"]')?.getBoundingClientRect().width > 0`);
+  results.inventoryHidesCombat = await evaluate(combatHidden);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await waitFor(`!(${combatHidden})`);
+  results.escapeRestoresCombat = true;
+  await send('Emulation.setDeviceMetricsOverride', { width: 540, height: 960, deviceScaleFactor: 1, mobile: true });
+  await waitFor(`!document.querySelector('.mui-rotate-hint').hidden`);
+  results.rotatePromptHidesCombat = await evaluate(combatHidden);
+  await touch('.mui-rotate-hint button');
+  await waitFor(`!(${combatHidden})`);
+  await send('Emulation.setDeviceMetricsOverride', { width: 960, height: 540, deviceScaleFactor: 1, mobile: true });
 
   const loadAt = async (position, rotation, gold) => {
     await evaluate(`(async () => {
@@ -222,6 +257,7 @@ try {
   await writeFile('/tmp/opencode/isekai-market.png', Buffer.from(marketShot.data, 'base64'));
   await touchInteract();
   await waitFor(`document.body.innerText.includes('Comprar pan y raciones')`);
+  results.dialogueHidesCombat = await evaluate(combatHidden);
   await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Comprar pan y raciones').click()`);
   await waitFor(`[...document.querySelectorAll('.mui-card-title')].some(node => node.textContent === 'Pan Duro')`);
   await evaluate(`[...document.querySelectorAll('.mui-card-title')].find(node => node.textContent === 'Pan Duro').closest('.mui-card').querySelector('button').click()`);
@@ -280,7 +316,7 @@ try {
   results.dungeonExited = true;
   results.runtimeErrors = errors;
   console.log(JSON.stringify(results, null, 2));
-  if (!results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.avatarRotates || !results.capitalHome || !results.villageHome || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
+  if (!results.castConsumesMana || !results.skillPickerHidesCombat || !results.mapHidesCombat || !results.pauseHidesCombat || !results.pauseFreezesClock || !results.inventoryHidesCombat || !results.escapeRestoresCombat || !results.rotatePromptHidesCombat || !results.dialogueHidesCombat || !results.lobbyHidesCombat || !results.introHidesCombat || !results.reincarnationHidesCombat || !results.creatorHidesCombat || !results.advancedIsReference || !results.avatarRotates || !results.capitalHome || !results.villageHome || !results.skillSelectionStable || !results.attackButtonsReleased || !results.mapCenter || !results.saved || !results.guildDoorRoundTrip || !results.bakeryPurchase || !results.dungeonEntered || !results.dungeonExited || errors.length) process.exitCode = 1;
 } catch (error) {
   console.error(error?.stack || error);
   process.exitCode = 1;

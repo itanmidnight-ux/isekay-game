@@ -92,6 +92,7 @@ export class ViewModel {
   private swingT = 1;
   private swingDuration = 0.34;
   private swingPower = 0;
+  private castProgress = 1;
   private weaponStyle: WeaponSpec['style'] = 'sword';
   private currentWeaponId = '';
   private shieldId = '';
@@ -321,12 +322,21 @@ export class ViewModel {
   strike(heavy = false, weaponSpeed = 1, duration?: number) {
     const speed = Number.isFinite(weaponSpeed) ? Math.max(0.5, Math.min(2, weaponSpeed)) : 1;
     this.recoil = 0;
+    this.castProgress = 1;
     this.swingT = 0;
     this.swingDuration = duration ?? (heavy ? 0.48 : 0.34) / speed;
     this.swingPower = heavy ? 1.3 : 1;
   }
 
+  playCast() {
+    this.castProgress = 0;
+    this.swingPower = 0;
+    this.recoil = 0;
+  }
+
   update(dt: number, moving: boolean, sprinting: boolean) {
+    this.castProgress = Math.min(1, this.castProgress + dt / 0.5);
+    const cast = Math.sin(Math.PI * this.castProgress) ** 2;
     this.phase += dt * (sprinting ? 13 : moving ? 9 : 2.4);
     this.recoil = Math.max(0, this.recoil - dt * 3.6);
     if (this.swingPower > 0) {
@@ -355,8 +365,8 @@ export class ViewModel {
     const weaponBlockBlend = this.shieldId ? 0 : this.blockBlend;
     this.arm.position.set(
       0.27 - back * 0.05 + swayX + motion.offsetX * strike - weaponBlockBlend * 0.06,
-      -0.24 + back * 0.045 + swayY + motion.offsetY * strike + weaponBlockBlend * 0.06,
-      -0.44 + back * 0.09 + motion.offsetZ * strike + weaponBlockBlend * 0.1,
+      -0.24 + back * 0.045 + swayY + motion.offsetY * strike + weaponBlockBlend * 0.06 - cast * 0.1,
+      -0.44 + back * 0.09 + motion.offsetZ * strike + weaponBlockBlend * 0.1 + cast * 0.05,
     );
     this.arm.rotation.set(
       -0.16 + back * 0.55 + motion.pitch * strike,
@@ -364,14 +374,14 @@ export class ViewModel {
       0.06 + motion.roll * strike + weaponBlockBlend * 0.22,
     );
     this.shieldArm.position.set(
-      -0.3 + swayX * 0.45 - this.blockBlend * 0.1,
-      -0.26 + swayY * 0.4 + this.blockBlend * 0.09,
-      -0.44 + this.blockBlend * 0.17,
+      -0.3 + swayX * 0.45 - this.blockBlend * 0.1 + cast * 0.1,
+      -0.26 + swayY * 0.4 + this.blockBlend * 0.09 + cast * 0.2,
+      -0.44 + this.blockBlend * 0.17 - cast * 0.16,
     );
     this.shieldArm.rotation.set(
-      -0.16 - this.blockBlend * 0.42,
-      -0.22 + this.blockBlend * 0.1,
-      -0.06 - this.blockBlend * 0.18,
+      -0.16 - this.blockBlend * 0.42 - cast * 0.55,
+      -0.22 + this.blockBlend * 0.1 + cast * 0.38,
+      -0.06 - this.blockBlend * 0.18 + cast * 0.16,
     );
     if (this.muzzle) {
       this.muzzle.intensity = 1.1 + Math.sin(this.phase * 2) * 0.3 + back * 2.4;

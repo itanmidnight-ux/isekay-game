@@ -13,6 +13,8 @@ import { SurvivalSystem } from '../src/systems/Survival.ts';
 import { dungeonFloorBlueprint, dungeonFloorTheme } from '../src/game/Dungeon.ts';
 import { dungeonEncounterLevel, dungeonFloorLevelRange, scaleDungeonRewards } from '../src/systems/DungeonProgression.ts';
 import { DUNGEONS } from '../src/data/dungeons.ts';
+import { regionAt } from '../src/data/regions.ts';
+import { ALDORIA_SETTLEMENTS } from '../src/data/aldoriaSettlements.ts';
 import { POIS } from '../src/data/regions.ts';
 import { awakenSealedGift, ADVANCED_SKILL_POINTS, BASIC_SKILL_POINTS, createCreatorState, creatorToPlayer } from '../src/game/Creator.ts';
 import { nearestRaidSettlement, raidDue, raidSpawnPoints, VillageRaidManager, VILLAGE_RAID_INTERVAL } from '../src/systems/VillageRaids.ts';
@@ -52,6 +54,8 @@ import { InventorySystem } from '../src/systems/Inventory.ts';
 import { MAX_WEAPON_CONDITION, repairWeapon, wearWeapon, weaponCondition, weaponPowerMultiplier, weaponRepairCost } from '../src/systems/WeaponCondition.ts';
 import { royalAudienceRequirements, royalDebriefReady } from '../src/systems/RoyalAudience.ts';
 import { citizenGreeting, citizenResponse } from '../src/systems/CitizenDialogue.ts';
+import { NpcActors } from '../src/game/NpcActors.ts';
+import { npcEyeOpenness } from '../src/game/NpcAppearance.ts';
 import { createAmbientCitizen } from '../src/game/CitizenRoster.ts';
 import { canResolveEnding, endingNpcReaction, endingOptions } from '../src/systems/Endings.ts';
 import { QUESTS } from '../src/data/quests.ts';
@@ -296,6 +300,19 @@ globalThis.document ??= {
     }),
   }),
 };
+const childDef = createAmbientCitizen('aldoria', 1, [2, 0]);
+const adultDef = createAmbientCitizen('aldoria', 2, [0, 0]);
+const sampleActors = new NpcActors(new THREE.Scene(), [childDef, adultDef], { groundY: () => 0 });
+const childActor = sampleActors.actors.get(childDef.id);
+const adultActor = sampleActors.actors.get(adultDef.id);
+assert.ok(childActor.body.scale.y >= 0.73, 'child height must not apply age twice');
+assert.ok(adultActor.body.scale.y > childActor.body.scale.y);
+assert.equal(npcEyeOpenness(0.3, 4), 1);
+assert.ok(npcEyeOpenness(3.91, 4) < 0.01);
+adultActor.blinkClock = adultActor.blinkInterval - 0.09 - 1 / 60;
+sampleActors.update(1 / 60, new THREE.Vector3(0, 0, 5));
+assert.ok(adultActor.eyes.scale.y < 0.12, 'nearby procedural NPC blinks in the actor update');
+assert.ok(sampleActors.cloneForInterior(adultDef.id).getObjectByName('npc-eyes'));
 const baker = NPCS.find(npc => npc.id === 'ines_panadera');
 assert.ok(baker?.shop.includes('pan_duro'));
 assert.equal(npcScheduleAt(baker.schedule, 3)?.place, 'home');
@@ -355,6 +372,14 @@ const lake = waterPlane(40, 0x335577);
 assert.equal(lake.material, river.material, 'water shares materials by color');
 assert.ok(lake.geometry instanceof THREE.CircleGeometry, 'lake follows its circular shoreline');
 
+const aldoriaTowns = POIS.filter(poi => poi.region === 'aldoria' && poi.kind === 'town');
+assert.equal(aldoriaTowns.length, 24);
+assert.equal(aldoriaTowns.filter(poi => Town.specById(poi.id === 'aldoria_capital' ? 'aldoria' : poi.id)?.walled).length, 4);
+for (const place of ALDORIA_SETTLEMENTS) {
+  assert.equal(regionAt(...place.pos).id, 'aldoria', place.name);
+  assert.ok(NPCS.some(npc => npc.town === place.id && npc.services?.includes('forge')));
+  assert.ok(NPCS.some(npc => npc.town === place.id && npc.profession === 'merchant' && npc.shop?.length));
+}
 const buildingKinds = new Set(Town.specs().flatMap(town => town.buildings.map(building => building.kind)));
 for (const generatedKind of ['castle', 'chapel', 'barn', 'warehouse', 'training', 'house']) buildingKinds.add(generatedKind);
 assert.deepEqual([...buildingKinds].filter(kind => !resolveInteriorKind(kind)), []);

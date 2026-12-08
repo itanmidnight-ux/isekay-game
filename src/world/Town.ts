@@ -7,6 +7,7 @@ import {
 } from './Build';
 import { applyMasonryUV, getDetailTexture, makeTextTexture, masonryMaterial, surfaceDetail } from '../render/Materials';
 import { mulberry32 } from '../core/MathUtils';
+import { ALDORIA_SETTLEMENTS } from '../data/aldoriaSettlements';
 
 export interface TownAnchor { name: string; pos: THREE.Vector3; facing: number; }
 export interface TownBuilding {
@@ -33,6 +34,7 @@ export interface TownInstance {
 
 export interface TownSpec {
   id: string; name: string; radius: number; walled: boolean; style: 'human' | 'elf' | 'dwarf' | 'desert' | 'demon' | 'snow' | 'camp' | 'port';
+  compact?: boolean;
   buildings: { kind: string; name: string; interior?: string; anchor: string; w?: number; d?: number; h?: number; side?: number; offset?: number }[];
 }
 
@@ -225,6 +227,22 @@ interface CastleInfo {
   style: CastleStyle;
   scale: number;
 }
+
+const ALDORIA_TOWNS: TownSpec[] = ALDORIA_SETTLEMENTS.map(place => ({
+  id: place.id, name: place.name, radius: place.radius,
+  walled: !!place.city, style: place.city ? 'human' : 'camp', compact: !place.city,
+  buildings: [
+    { kind: 'smith', name: 'Taller de ' + place.name, anchor: 'smith', interior: place.id + '_forja', side: 1, offset: -12 },
+    { kind: 'house', name: 'Casa del camino', anchor: 'house0', side: -1, offset: -12 },
+    { kind: 'house', name: 'Casa del mercado', anchor: 'house1', side: 1, offset: 12 },
+    { kind: 'house', name: 'Casa de los artesanos', anchor: 'house2', side: -1, offset: 12 },
+    ...(place.city ? [
+      { kind: 'inn', name: 'Posada', anchor: 'inn', interior: place.id + '_posada', side: 1, offset: 25 },
+      { kind: 'house', name: 'Casa de los viajeros', anchor: 'house3', side: -1, offset: 25 },
+      { kind: 'training', name: 'Patio de instrucción', anchor: 'training', interior: place.id + '_patio', side: -1, offset: -25 },
+    ] : []),
+  ],
+}));
 
 const CASTLE_BY_TOWN: Record<string, CastleInfo> = {
   aldoria: { name: 'Castillo de la Corona Dorada', interior: 'castillo_aldoria', style: 'human', scale: 1 },
@@ -467,8 +485,8 @@ export class Town {
       const w = b.w ?? 8, d = b.d ?? 7, h = b.h ?? 5;
       const side = b.side ?? ((b.offset ?? 0) < 0 ? -1 : 1);
       const rot = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      let chosen: { x: number; z: number } | undefined;
-      for (const [candidateX, candidateZ] of candidateSets) {
+      let chosen = spec.compact ? { x: side * 15, z: b.offset ?? 12 } : undefined;
+      for (const [candidateX, candidateZ] of chosen ? [] : candidateSets) {
         const x = candidateX * side, z = candidateZ;
         const radial = Math.hypot(x, z) + Math.max(w, d) * 0.58;
         if (radial > R - 2.5) continue;
@@ -721,7 +739,7 @@ export class Town {
     urbanGlow.push(box(0.36, 0.52, 0.36, 8.1, groundY(8.1, -1.9) + 1.05, -1.9, 0.12, 0xffffff));
 
     // Arboles urbanos, evitando puertas, aceras, anchors y paseo de NPC.
-    const treeCount = spec.radius > 45 ? 12 : 8;
+    const treeCount = spec.compact ? 3 : spec.radius > 45 ? 12 : 8;
     let placedTrees = 0;
     for (let attempt = 0; attempt < treeCount * 16 && placedTrees < treeCount; attempt++) {
       const a = rng() * Math.PI * 2;
@@ -743,7 +761,7 @@ export class Town {
     }
 
     // Detalles propios de cada cultura.
-    for (let attempt = 0; attempt < 24; attempt++) {
+    for (let attempt = 0; attempt < (spec.compact ? 6 : 24); attempt++) {
       const a = rng() * Math.PI * 2, r = R * (0.34 + rng() * 0.43);
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       if (spec.walled && (Math.abs(x) > perimeter - 7 || Math.abs(z) > perimeter - 7)) continue;
@@ -952,8 +970,8 @@ export class Town {
     return { instance, group };
   }
 
-  static specs(): TownSpec[] { return [CAPITAL, ...SPECS]; }
-  static specById(id: string) { return [CAPITAL, ...SPECS].find(s => s.id === id); }
+  static specs(): TownSpec[] { return [CAPITAL, ...SPECS, ...ALDORIA_TOWNS]; }
+  static specById(id: string) { return this.specs().find(spec => spec.id === id); }
 }
 
 function hash(s: string) {

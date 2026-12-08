@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { NpcDef, EnemyDef } from '../data/types';
 import { box, cyl, cone, sph, mergedMesh, transform, type Part } from '../world/Build';
-import { makeTextTexture, surfaceDetail, toonGradient } from '../render/Materials';
+import { getDetailTexture, makeTextTexture, surfaceDetail, toonGradient } from '../render/Materials';
+import { npcEyeOpenness } from './NpcAppearance';
 import { NpcBrain } from './NpcAI';
 import type { Enemy } from './Enemy';
 import { loadGLB, playAnimation, GLB_ASSETS } from '../loaders/GLBLoader';
 import { raceAssetForNpc } from '../loaders/CreatureAssets';
+import { hash } from '../core/MathUtils';
 import { EntityComponent, gameplayEntityStore } from '../core/ECS';
 import { npcRoutineWorldPoints } from './NpcLocation';
 import { resolveNpcStep } from './NpcMovement';
@@ -41,6 +43,11 @@ export interface NpcActor {
   /** Combined procedural fallback mesh and shared in-flight GLB request. */
   proceduralMesh?: THREE.Mesh;
   articulatedBody: THREE.Group;
+  head: THREE.Group;
+  eyes: THREE.Mesh;
+  glbEyes?: THREE.Object3D;
+  blinkClock: number;
+  blinkInterval: number;
   limbs: THREE.Mesh[];
   stepPhase: number;
   stride: number;
@@ -56,7 +63,7 @@ export interface NpcActor {
 export interface NpcActorOptions {
   groundY: (x: number, z: number) => number;
   townOffset?: (townId: string) => [number, number];
-  townAnchor?: (townId: string, anchor: 'gate' | 'castle' | 'bakery') => [number, number] | undefined;
+  townAnchor?: (townId: string, anchor: 'gate' | 'castle' | 'bakery' | 'smith' | 'market0') => [number, number] | undefined;
   collides?: (x: number, z: number, radius: number) => boolean;
   villagersPerTown?: number;
 }
@@ -266,7 +273,11 @@ export class NpcActors {
   cloneForInterior(id: string): THREE.Group | undefined {
     const actor = this.actors.get(id);
     if (!actor) return undefined;
-    const display = actor.group.clone(true);
+    const display = new THREE.Group();
+    const body = actor.articulatedBody.clone(true);
+    body.scale.copy(actor.body.scale);
+    body.visible = true;
+    display.add(body);
     display.position.set(0, 0, -3.15);
     display.rotation.y = 0;
     display.visible = true;
@@ -290,7 +301,7 @@ export class NpcActors {
         if (this.actors.get(actor.def.id) !== actor) return;
         actor.glbModel = glb.scene;
         actor.glbModel.visible = false;
-        actor.body.add(glb.scene);
+        this.attachNpcModel(actor, glb.scene);
         actor.mixer = glb.mixer ?? undefined;
         actor.glbAnimations = glb.animations;
         actor.currentAction = playAnimation(glb.mixer, glb.animations, 'Idle', THREE.LoopRepeat, 0) ?? undefined;
@@ -312,7 +323,7 @@ export class NpcActors {
         if (this.actors.get(actor.def.id) !== actor) return;
         actor.glbModel = glb.scene;
         actor.glbModel.visible = false;
-        actor.body.add(glb.scene);
+        this.attachNpcModel(actor, glb.scene);
         actor.mixer = glb.mixer ?? undefined;
         actor.glbAnimations = glb.animations;
         actor.currentAction = playAnimation(glb.mixer, glb.animations, 'Idle', THREE.LoopRepeat, 0) ?? undefined;
@@ -325,10 +336,26 @@ export class NpcActors {
     return actor.glbLoad;
   }
 
+  private attachNpcModel(actor: NpcActor, model: THREE.Group) {
+    const bounds = new THREE.Box3().setFromObject(model);
+    const modelHeight = bounds.max.y - bounds.min.y;
+    if (Number.isFinite(modelHeight) && modelHeight > 0.1) {
+      const correction = (actor.def.role === 'guard' ? 1.98 : 1.93) / modelHeight;
+      model.scale.multiplyScalar(correction);
+      model.position.y -= bounds.min.y * correction;
+    }
+    actor.glbEyes = model.getObjectByName('head_EYE_WHITE_LOD0');
+    actor.body.add(model);
+  }
+
   spawn(def: NpcDef, townOffset?: [number, number]) {
     const [ox, oz] = townOffset ?? this.opts.townOffset?.(def.town) ?? [0, 0];
     const points = npcRoutineWorldPoints(def, [ox, oz], this.opts.townAnchor?.(def.town, 'castle'));
     const bakery = def.id === 'ines_panadera' ? this.opts.townAnchor?.(def.town, 'bakery') : undefined;
+    const post = def.dialogue === 'aldoria_local_smith' ? 'smith'
+      : def.dialogue === 'aldoria_local_merchant' ? 'market0' : undefined;
+    const workAnchor = post && this.opts.townAnchor?.(def.town, post);
+    if (workAnchor) points.work = [workAnchor[0] + ox, workAnchor[1] + oz];
     const schedule = bakery ? def.schedule.map(entry => entry.place === 'market' ? { ...entry, pos: bakery } : entry) : def.schedule;
     if (bakery) points.work = [bakery[0] + ox, bakery[1] + oz];
     const x = points.work[0];
@@ -347,10 +374,12 @@ export class NpcActors {
     const isElf = def.race === 'elfo';
     const isDemon = def.race === 'demonio';
     const isBeastkin = def.race === 'semihumano';
-    const raceScale = isDwarf ? 0.82 : isElf ? 1.03 : 1;
-    const age = def.appearance.age || def.age;
-    const ageScale = age < 14 ? 0.78 : age < 18 ? 0.9 : age >= 65 ? 0.96 : 1;
-    const scale = raceScale * ageScale * def.appearance.height;
+    const age = def.age;
+    const raceScale = isDwarf ? 0.84 : isElf || isBeastkin ? 1.04 : isDemon ? 1.08 : 1;
+    const minimumHeight = age < 14 ? 0.76 : age < 18 ? 0.89 : 0.93;
+    const height = THREE.MathUtils.clamp(def.appearance.height, minimumHeight, 1.14);
+    const variation = (hash(def.id) % 7 - 3) * 0.012;
+    const scale = raceScale * (Math.min(age < 14 ? 0.81 : age < 18 ? 0.95 : 1.14, height) + variation);
 
     const parts: Part[] = [];
     const proceduralRaceDecor: THREE.Object3D[] = [];
@@ -391,48 +420,49 @@ export class NpcActors {
       }
     }
     
-    // Cabeza anime con ojos detallados (esclera, iris, pupila, brillo)
-    parts.push(sph(0.24, 0, 1.66, 0, skin, 12));
-    parts.push(sph(0.255, 0, 1.75, -0.025, hair, 12));
+    const headParts: Part[] = [
+      { geo: transform(new THREE.SphereGeometry(1, 16, 12), 0, 1.665, 0, 0, 0, 0, 0.163, 0.218, 0.153), color: skin },
+      { geo: transform(new THREE.SphereGeometry(1, 14, 10), 0, 1.765, -0.04, 0, 0, 0, 0.17, 0.142, 0.165), color: hair },
+      sph(0.023, 0, 1.634, 0.155, skin, 10),
+      box(0.058, 0.009, 0.012, 0, 1.577, 0.144, 0, 0x8a4b4b),
+    ];
+    const hairstyle = def.appearance.hairStyle % 3;
+    if (hairstyle === 1) {
+      headParts.push(sph(0.069, -0.086, 1.752, 0.092, hair, 10));
+    } else if (hairstyle === 2) {
+      headParts.push(sph(0.084, 0.02, 1.72, -0.164, hair, 10));
+    }
+    const eyeParts: Part[] = [];
+    const eyeHeight = 1.693;
+    const irisColor = new THREE.Color(def.appearance.eyeColor).getHex();
     for (const side of [-1, 1]) {
-      // Esclera
-      parts.push(sph(0.044, side * 0.086, 1.69, 0.213, 0xf5f2ec, 10));
-      // Iris
-      parts.push(sph(0.032, side * 0.086, 1.69, 0.23, new THREE.Color(def.appearance.eyeColor).getHex(), 10));
-      // Pupila
-      parts.push(sph(0.015, side * 0.086, 1.69, 0.25, 0x141324, 10));
-      // Brillo corneal
-      parts.push(sph(0.008, side * 0.083, 1.69, 0.26, 0xffffff, 8));
-      // Cejas
-      parts.push(box(0.075, 0.018, 0.018, side * 0.086, 1.755, 0.225, side * -0.08, hair));
-      parts.push(box(0.055, 0.22, 0.07, side * 0.17, 1.68, -0.08, side * 0.2, hair));
+      const x = side * 0.065;
+      eyeParts.push(
+        { geo: transform(new THREE.SphereGeometry(1, 10, 8), x, eyeHeight, 0.136, 0, 0, 0, 0.035, 0.016, 0.017), color: 0xf5f2ec },
+        sph(0.013, x, eyeHeight, 0.153, irisColor, 8),
+        sph(0.006, x, eyeHeight, 0.164, 0x141324, 8),
+      );
+      headParts.push(box(0.059, 0.012, 0.014, x, 1.727, 0.145, side * -0.09, hair));
+      if (isElf || isBeastkin) {
+        const ear = cone(0.062, isElf ? 0.24 : 0.2, 7, 0, 0, 0, skin);
+        transform(ear.geo, side * 0.17, 1.717, -0.016, 0, 0, -side * 1.06);
+        headParts.push(ear);
+      } else {
+        const ear = sph(0.04, side * 0.156, 1.66, -0.01, skin, 8);
+        headParts.push(ear);
+      }
+      if (isDemon) {
+        const horn = cone(0.07, 0.42, 7, 0, 0, 0, demonHorn);
+        transform(horn.geo, side * 0.134, 1.89, -0.035, -0.12, 0, side * -0.38);
+        headParts.push(horn);
+      }
     }
-    parts.push(sph(0.027, 0, 1.635, 0.24, skin, 10));
-    parts.push(box(0.07, 0.012, 0.016, 0, 1.57, 0.226, 0, 0x8a4b4b));
-
-    // Racial facial silhouettes remain visible on the lightweight fallback.
     if (isDwarf && age >= 14) {
-      parts.push(sph(0.13, 0, 1.51, 0.19, hair, 9));
-      parts.push(cone(0.14, 0.32, 7, 0, 1.34, 0.17, hair));
-      for (const side of [-1, 1]) parts.push(sph(0.09, side * 0.11, 1.53, 0.2, hair, 8));
+      headParts.push(sph(0.112, 0, 1.54, 0.126, hair, 10));
+      headParts.push(sph(0.071, 0, 1.43, 0.143, hair, 8));
     }
-    
-    // Orejas de elfo / bestia
-    if (isElf || isBeastkin) {
-      for (const side of [-1, 1]) {
-        const ear = cone(isElf ? 0.065 : 0.1, isElf ? 0.34 : 0.27, 6, 0, 0, 0, skin);
-        transform(ear.geo, side * 0.25, 1.69, 0, 0, 0, -side * (isElf ? 1.25 : 0.9));
-        parts.push(ear);
-      }
-    }
-    
-    // Cuernos y alas de demonio
+
     if (isDemon) {
-      for (const side of [-1, 1]) {
-        const horn = cone(0.105, 0.58, 6, 0, 0, 0, demonHorn);
-        transform(horn.geo, side * 0.18, 1.9, 0, -0.12, 0, side * -0.38);
-        parts.push(horn);
-      }
       // Alas
       for (const side of [-1, 1]) {
         const wing = new THREE.Group();
@@ -458,20 +488,25 @@ export class NpcActors {
     if (guard) {
       parts.push(box(0.43, 0.39, 0.075, 0, 1.2, 0.25, 0, metal));
       parts.push(box(0.055, 0.39, 0.02, 0, 1.2, 0.295, 0, 0xd8b46a));
-      parts.push(sph(0.265, 0, 1.78, -0.01, metal, 12));
-      parts.push(box(0.39, 0.07, 0.08, 0, 1.72, 0.225, 0, metal));
-      parts.push(cone(0.075, 0.36, 7, 0, 2.08, -0.04, 0xa93445));
+      headParts.push(sph(0.19, 0, 1.8, -0.045, metal, 12));
+      headParts.push(box(0.36, 0.04, 0.08, 0, 1.749, 0.107, 0, metal));
+      headParts.push(cone(0.065, 0.27, 7, 0, 2.02, -0.04, 0xa93445));
       parts.push(cyl(0.025, 0.03, 2.05, 7, 0.43, 1.22, 0.04, 0x6a4a2a));
       parts.push(cone(0.075, 0.27, 7, 0.43, 2.37, 0.04, metal));
       parts.push(box(0.38, 0.54, 0.08, -0.43, 1.08, 0.12, 0, 0x596f89));
       parts.push(box(0.28, 0.42, 0.025, -0.43, 1.08, 0.175, 0, 0xd8b46a));
     } else if (def.role === 'blacksmith' || def.role === 'alchemist') {
       parts.push(box(0.34, 0.47, 0.035, 0, 1.08, 0.275, 0, 0x6a4938));
-      parts.push(box(0.13, 0.13, 0.48, 0.38, 0.91, 0.12, 0.4, 0x747c84));
+      if (def.role === 'blacksmith') {
+        limbParts[3].parts.push(
+          box(0.042, 0.28, 0.047, 0.33, 0.84, 0.075, 0, leather),
+          box(0.19, 0.09, 0.105, 0.33, 0.72, 0.075, 0, metal),
+        );
+      }
     } else if (def.profession === 'cook') {
       parts.push(box(0.37, 0.50, 0.036, 0, 1.07, 0.283, 0, 0xd1c4a4));
-      parts.push(cyl(0.22, 0.24, 0.07, 10, 0, 1.91, 0, 0xdcd3bc));
-      parts.push(sph(0.10, 0.34, 0.88, 0.14, 0xbf7e35, 8));
+      headParts.push(cyl(0.16, 0.18, 0.07, 10, 0, 1.9, 0, 0xdcd3bc));
+      limbParts[3].parts.push(sph(0.087, 0.34, 0.88, 0.093, 0xbf7e35, 8));
     } else if (def.role === 'merchant' || def.role === 'noble') {
       parts.push(box(0.34, 0.26, 0.2, 0.36, 0.78, 0.1, 0.2, 0x7a5a3a));
       parts.push(cyl(0.27, 0.27, 0.045, 12, 0, 1.43, 0, 0xd8b46a));
@@ -487,22 +522,41 @@ export class NpcActors {
     } else if (def.role === 'king' || def.role === 'trainer') {
       parts.push(cyl(0.3, 0.36, 0.88, 12, 0, 1.08, 0, royalBlue));
       parts.push(box(0.55, 0.06, 1.3, 0, 0.5, -0.2, royalBlue));
-      parts.push(cone(0.04, 0.18, 5, 0, 2.0, 0, gold));
+      headParts.push(cone(0.04, 0.15, 5, 0, 1.95, 0, gold));
       for (let i = 0; i < 5; i++) {
         const angle = (i / 5) * Math.PI * 2;
         const spike = cone(0.03, 0.14, 4, 0, 0, 0, gold);
-        transform(spike.geo, Math.cos(angle) * 0.2, 2.05, Math.sin(angle) * 0.2, -0.2, 0, 0);
-        parts.push(spike);
+        transform(spike.geo, Math.cos(angle) * 0.142, 1.94, Math.sin(angle) * 0.142, -0.2, 0, 0);
+        headParts.push(spike);
       }
     }
 
-    const material = new THREE.MeshLambertMaterial({ vertexColors: true, map: surfaceDetail() });
-    const farParts = [...parts, ...limbParts.flatMap(limb => limb.parts)];
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true, map: surfaceDetail(), roughness: 0.88,
+      normalMap: getDetailTexture('fabric'), normalScale: new THREE.Vector2(0.14, 0.14),
+    });
+    const faceMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.77,
+      normalMap: getDetailTexture('skin'), normalScale: new THREE.Vector2(0.1, 0.1),
+    });
+    const farParts = [...parts, ...headParts, ...eyeParts, ...limbParts.flatMap(limb => limb.parts)];
     const mesh = mergedMesh(farParts.map(part => ({ ...part, geo: part.geo.clone() })), material);
     body.add(mesh);
     const articulatedBody = new THREE.Group();
     articulatedBody.visible = false;
     articulatedBody.add(mergedMesh(parts, material));
+    const head = new THREE.Group();
+    head.name = 'npc-head';
+    head.position.y = 1.51;
+    const face = mergedMesh(headParts, faceMaterial);
+    face.geometry.translate(0, -head.position.y, 0);
+    const eyes = mergedMesh(eyeParts, faceMaterial);
+    eyes.name = 'npc-eyes';
+    eyes.geometry.translate(0, -eyeHeight, 0);
+    eyes.position.y = eyeHeight - head.position.y;
+    eyes.castShadow = false;
+    head.add(face, eyes);
+    articulatedBody.add(head);
     const limbs = limbParts.map(limb => {
       const mesh = mergedMesh(limb.parts, material);
       mesh.geometry.translate(-limb.x, -limb.y, 0);
@@ -556,7 +610,7 @@ export class NpcActors {
       health: actorMaxHealth, maxHealth: actorMaxHealth, downTimer: 0,
       homePosition: new THREE.Vector3(points.home[0], y, points.home[1]),
       workPosition: new THREE.Vector3(points.work[0], y, points.work[1]),
-      articulatedBody, limbs, stepPhase: 0, stride: 0, saluteArm, saluteTimer: 0, saluteCooldown: Math.random() * 5,
+      articulatedBody, head, eyes, limbs, blinkClock: 0, blinkInterval: 2.6 + (hash(def.id) % 220) / 100, stepPhase: 0, stride: 0, saluteArm, saluteTimer: 0, saluteCooldown: Math.random() * 5,
     };
     this.group.add(group);
     this.actors.set(def.id, actor);
@@ -679,6 +733,12 @@ export class NpcActors {
       const showGlb = !!actor.glbModel && dist < 36 && !(atBench && dist < 21);
       const showLimbs = !showGlb && dist < 21;
       if (actor.glbModel) actor.glbModel.visible = showGlb;
+      if (showLimbs || showGlb && actor.glbEyes) {
+        actor.blinkClock = (actor.blinkClock + dt) % actor.blinkInterval;
+        const openness = npcEyeOpenness(actor.blinkClock, actor.blinkInterval);
+        actor.eyes.scale.y = 0.08 + openness * 0.92;
+        if (actor.glbEyes) actor.glbEyes.visible = openness > 0.23;
+      }
       if (actor.proceduralMesh) actor.proceduralMesh.visible = !showGlb && !showLimbs;
       actor.articulatedBody.visible = showLimbs;
       actor.proceduralRaceDecor?.forEach(decor => { decor.visible = !showGlb; });
@@ -765,6 +825,9 @@ export class NpcActors {
         actor.stride = THREE.MathUtils.damp(actor.stride, targetStride, 12, dt);
         const step = Math.sin(actor.stepPhase) * actor.stride;
         actor.body.position.y += Math.abs(step) * 0.032;
+        actor.head.rotation.x = Math.sin(actor.phase) * 0.018 - Math.abs(step) * 0.05;
+        actor.head.rotation.y = Math.sin(actor.phase * 0.63) * 0.13 * (1 - actor.stride);
+        actor.head.rotation.z = step * 0.045;
         actor.limbs[0].rotation.x = step * 0.52;
         actor.limbs[1].rotation.x = step * -0.34;
         actor.limbs[2].rotation.x = step * -0.52;

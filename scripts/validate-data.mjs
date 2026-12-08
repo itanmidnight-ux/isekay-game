@@ -8,10 +8,10 @@ import { DUNGEONS } from '../src/data/dungeons.ts';
 import { FACTIONS, GUILDS } from '../src/data/guilds.ts';
 import { newPlayer } from '../src/core/Save.ts';
 import { Town } from '../src/world/Town.ts';
+import { resolveInteriorKind } from '../src/game/InteriorManager.ts';
 import { WILDLIFE_HUNTING } from '../src/game/WildlifeCombat.ts';
 
 const errors = [];
-const interiorKinds = new Set(['castle', 'shop', 'smith', 'guild', 'inn', 'temple', 'chapel', 'barn', 'warehouse', 'alchemy', 'house']);
 const buildingIds = new Set();
 for (const town of Town.specs()) {
   const kindCounts = new Map();
@@ -21,12 +21,12 @@ for (const town of Town.specs()) {
     const id = `${town.id}_${building.kind}${serial}`;
     if (!/^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(id)) errors.push(`building has invalid id: ${id}`);
     if (buildingIds.has(id)) errors.push(`duplicate building id: ${id}`);
-    if (!interiorKinds.has(building.kind)) errors.push(`building ${id} has no supported interior: ${building.kind}`);
+    if (!resolveInteriorKind(building.kind)) errors.push(`building ${id} has no supported interior: ${building.kind}`);
     buildingIds.add(id);
   }
   if (town.style === 'port') {
     const id = `${town.id}_warehouse1`;
-    if (!interiorKinds.has('warehouse')) errors.push(`building ${id} has no supported interior`);
+    if (!resolveInteriorKind('warehouse')) errors.push(`building ${id} has no supported interior`);
     if (buildingIds.has(id)) errors.push(`duplicate building id: ${id}`);
     buildingIds.add(id);
   }

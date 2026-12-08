@@ -1,5 +1,6 @@
 import { applyMasonryUV, getDetailTexture, masonryMaterial, oakPlanks, surfaceDetail } from '../render/Materials';
 import * as THREE from 'three';
+import { npcEyeOpenness } from './NpcAppearance';
 
 export type InteriorKind = 'castle' | 'shop' | 'smith' | 'guild' | 'inn' | 'temple' | 'chapel' | 'barn' | 'warehouse' | 'alchemy' | 'training' | 'house';
 const INTERIOR_KIND_SET = new Set<InteriorKind>(['castle', 'shop', 'smith', 'guild', 'inn', 'temple', 'chapel', 'barn', 'warehouse', 'alchemy', 'training', 'house']);
@@ -47,6 +48,9 @@ export class InteriorManager {
   private halfDepth = 7;
   private hearth?: THREE.PointLight;
   private hearthTime = 0;
+  private staffTime = 0;
+  private staffHead?: THREE.Object3D;
+  private staffEyes?: THREE.Object3D;
   private readonly exit = new THREE.Vector3(0, 0, 5.3);
 
   constructor(private readonly scene: THREE.Scene) {
@@ -65,6 +69,12 @@ export class InteriorManager {
   update(dt: number) {
     this.exitDoorProgress = stepDoorProgress(this.exitDoorProgress, this.exitDoorTarget, dt);
     if (this.exitDoor) this.exitDoor.rotation.y = this.exitDoorProgress * Math.PI * 0.5;
+    if (this.staffHead && this.staffEyes) {
+      this.staffTime += dt;
+      this.staffHead.rotation.x = Math.sin(this.staffTime * 1.7) * 0.018;
+      this.staffHead.rotation.y = Math.sin(this.staffTime * 0.9) * 0.09;
+      this.staffEyes.scale.y = 0.08 + npcEyeOpenness(this.staffTime, 3.8) * 0.92;
+    }
     if (this.hearth) {
       this.hearthTime += dt;
       this.hearth.intensity = 12 + Math.sin(this.hearthTime * 8.4) * 1.4 + Math.sin(this.hearthTime * 13.1) * 0.7;
@@ -93,6 +103,9 @@ export class InteriorManager {
     if (visit.kind === 'house') this.buildHome(visit.buildingId);
     else this.buildRoom(visit);
     if (this.staffClone) this.group.add(this.staffClone);
+    this.staffTime = 0;
+    this.staffHead = this.staffClone?.getObjectByName('npc-head');
+    this.staffEyes = this.staffClone?.getObjectByName('npc-eyes');
     this.group.visible = true;
     player.position.set(this.exit.x, 0, this.exit.z - (visit.kind === 'house' ? 0.85 : 1.8));
     player.rotation.y = Math.PI;
@@ -497,6 +510,7 @@ export class InteriorManager {
       });
     }
     this.staffClone = undefined;
+    this.staffHead = this.staffEyes = undefined;
     this.hearth = undefined;
     this.hearthTime = 0;
     this.roomColliders = [];

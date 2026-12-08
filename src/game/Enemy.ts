@@ -930,11 +930,22 @@ export class Enemy {
         const previous = r.currentAction;
         const oneShot = clip.name === 'Attack' || clip.name === 'Hit' || clip.name === 'Death';
         const action = r.mixer.clipAction(clip).reset().setEffectiveWeight(1);
+        action.paused = false;
         action.setLoop(oneShot ? THREE.LoopOnce : THREE.LoopRepeat, oneShot ? 1 : Infinity);
         action.clampWhenFinished = oneShot;
         action.play();
         if (previous) previous.crossFadeTo(action, 0.14, false);
         r.currentAction = action;
+      }
+      if (clip.name === 'Attack' && r.currentAction) {
+        // Keep the loaded swing in step with combat, including shortened boss windups.
+        const windup = r.state === 'windup';
+        const duration = windup ? r.windupDuration : r.attackDuration;
+        const progress = clamp(1 - r.timer / Math.max(0.01, duration), 0, 1);
+        const frame = windup ? progress * 0.42 : 0.42 + progress * 0.58;
+        r.currentAction.paused = true;
+        r.currentAction.time = clip.duration * frame;
+        r.mixer.update(0);
       }
     }
 

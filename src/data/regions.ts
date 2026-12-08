@@ -1,4 +1,5 @@
 import type { RegionDef } from './types';
+import { ALDORIA_SETTLEMENTS } from './aldoriaSettlements';
 
 export interface PoiDef {
   id: string; name: string; kind: 'town' | 'dungeon' | 'camp' | 'shrine' | 'boss' | 'portal' | 'chest' | 'ruin';
@@ -9,7 +10,7 @@ export interface PoiDef {
 export const REGIONS: RegionDef[] = [
   {
     id: 'aldoria', name: 'Reino de Aldoria', subtitle: 'El corazón de los hombres',
-    center: [0, 0], radius: 470, biome: 'temperate', color: 0x6fa84a, accent: 0xd8b46a,
+    center: [0, 0], radius: 535, biome: 'temperate', color: 0x6fa84a, accent: 0xd8b46a,
     danger: 1, level: [1, 12], music: 'town', weather: ['clear', 'rain', 'fog', 'storm'],
     enemies: ['slime_verde', 'slime_azul', 'lobo_cachorro', 'goblin_pelele', 'lobo_salvaje', 'goblin_scout'],
     town: 'aldoria', desc: 'Llanuras fértiles, caminos de piedra y la gran capital amurallada. El lugar donde comienza toda leyenda.',
@@ -115,6 +116,10 @@ export const REGIONS: RegionDef[] = [
 ];
 
 export const POIS: PoiDef[] = [
+  ...ALDORIA_SETTLEMENTS.map((place): PoiDef => ({
+    id: place.id, name: place.name, kind: 'town', region: 'aldoria', pos: place.pos,
+    level: place.city ? 5 : 2, desc: `Asentamiento de Aldoria dedicado a ${place.trade}.`,
+  })),
   { id: 'aldoria_capital', name: 'Capital de Aldoria', kind: 'town', region: 'aldoria', pos: [0, 0], level: 1, desc: 'La ciudad amurallada más grande del continente.' },
   { id: 'molinos_vega', name: 'Molinos de la Vega', kind: 'town', region: 'aldoria', pos: [205, 315], level: 2, desc: 'Caserío de agricultores y molineros al sur de Aldoria.' },
   { id: 'valle_lino', name: 'Valle del Lino', kind: 'town', region: 'aldoria', pos: [-130, -295], level: 3, desc: 'Aldea de tejedores en la ruta septentrional del reino.' },

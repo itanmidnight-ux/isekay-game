@@ -66,6 +66,7 @@ export class RpgSystems {
       addReputation: (faction, amount) => options.player?.addReputation?.(faction, amount) ?? true,
     });
     this.syncNpcShops();
+    this.economy.initShopsFromNPCs(options.npcs);
   }
 
   registerShop(npcId: string, itemIds: readonly string[]) {

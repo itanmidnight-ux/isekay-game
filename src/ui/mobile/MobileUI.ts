@@ -50,6 +50,7 @@ export class MobileUI {
 
   // Vitals (top-left)
   private vitalsEl: HTMLDivElement;
+  private worldStatusEl: HTMLDivElement;
   private avatarEl: HTMLDivElement;
   private lvlEl: HTMLSpanElement;
   private nameEl: HTMLSpanElement;
@@ -102,7 +103,7 @@ export class MobileUI {
   private unifiedPad: UnifiedPad;
   private panels: Panels;
 
-  private gameplayVisible = true;
+  private gameplayVisible = false;
   private touchVisible = false;
   private sprintActive = false;
   private firstPerson = true;
@@ -195,6 +196,7 @@ export class MobileUI {
     const width = window.visualViewport?.width ?? window.innerWidth;
     const height = window.visualViewport?.height ?? window.innerHeight;
     this.root.style.setProperty('--mui-pad-scale', String(responsivePadScale(width, height)));
+    this.syncControlVisibility();
   }
 
   private buildReticle() {
@@ -252,7 +254,8 @@ export class MobileUI {
       ]),
     ]);
 
-    this.vitalsEl = el('div', { class: 'mui-vitals' }, [topRow]);
+    this.worldStatusEl = el('div', { class: 'mui-world-status' });
+    this.vitalsEl = el('div', { class: 'mui-vitals' }, [topRow, this.worldStatusEl]);
   }
 
   private buildCompass() {
@@ -359,9 +362,9 @@ export class MobileUI {
   private buildRotateHint() {
     const dismissRotate = el('button', {
       class: 'mui-btn', type: 'button', text: 'Seguir en vertical',
-      on: { click: () => this.rotateHintEl.classList.add('dismissed') },
+      on: { click: () => { this.rotateHintEl.classList.add('dismissed'); this.syncControlVisibility(); } },
     });
-    this.rotateHintEl = el('div', { class: 'mui-rotate-hint' }, [
+    this.rotateHintEl = el('div', { class: 'mui-rotate-hint', role: 'dialog', aria: { label: 'Orientación de pantalla' }, attrs: { hidden: '' } }, [
       el('div', { class: 'mui-rotate-icon', text: '📱' }),
       el('div', { class: 'mui-rotate-text', text: 'Gira el dispositivo a horizontal para jugar cómodamente' }),
       dismissRotate,
@@ -378,6 +381,7 @@ export class MobileUI {
       applySettings: (s) => this.applySettings(s),
       setA11y: (patch) => this.setA11y(patch),
       openSkillPicker: (target) => this.openPanel('skillpicker', target),
+      onVisibilityChange: () => this.syncControlVisibility(),
     });
   }
 
@@ -391,7 +395,7 @@ export class MobileUI {
   }
 
   private onCanvasPointerDown = (ev: PointerEvent) => {
-    if (ev.pointerType === 'mouse' || !this.gameplayVisible || this.panels.isOpen) return;
+    if (ev.pointerType === 'mouse' || !this.gameplayVisible || this.controlsBlocked) return;
     if (this.lookPointerId !== null) return;
     // Ignorar si el toque cae en joystick o unified pad
     const target = ev.target as HTMLElement;
@@ -404,7 +408,7 @@ export class MobileUI {
 
   private onCanvasPointerMove = (ev: PointerEvent) => {
     if (ev.pointerId !== this.lookPointerId) return;
-    if (!this.gameplayVisible || this.panels.isOpen) return;
+    if (!this.gameplayVisible || this.controlsBlocked) return;
     ev.preventDefault();
     const dx = ev.clientX - this.lookLastX;
     const dy = ev.clientY - this.lookLastY;
@@ -425,9 +429,6 @@ export class MobileUI {
 
   update(dt: number) {
     if (!this.gameplayVisible) return;
-    const blocked = this.controlsBlocked;
-    this.root.classList.toggle('mui-overlay-open', blocked);
-    this.touchLayerEl.inert = blocked || !this.touchVisible;
     this.unifiedPad.update(dt);
     // Minimap no se muestra en HUD, solo en panel de mapa
 
@@ -489,6 +490,10 @@ export class MobileUI {
     this.lvlEl.textContent = 'Nv.' + v.level;
     this.nameEl.textContent = v.name;
     this.goldEl.innerHTML = this.fmtCoins(v.gold);
+    const time = Math.floor((v.hour ?? 0) * 60) % 1440;
+    const clock = `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(time % 60).padStart(2, '0')}`;
+    const conditions = [v.day === undefined ? '' : `Día ${v.day}`, clock, v.weather].filter(Boolean).join(' · ');
+    if (this.worldStatusEl.textContent !== conditions) this.worldStatusEl.textContent = conditions;
 
     const hpPct = v.maxHp > 0 ? Math.max(0, Math.min(1, v.hp / v.maxHp)) : 0;
     this.hpFillEl.style.width = (hpPct * 100).toFixed(1) + '%';
@@ -566,16 +571,22 @@ export class MobileUI {
   }
 
   openPanel(id: PanelId, target = 0) {
-    this.unifiedPad.reset(); this.joystick.reset(); this.lookPointerId = null;
-    this.panels.open(id, target);
+    if (this.gameplayVisible) this.panels.open(id, target);
   }
-  openSkillPicker(target = 0) { this.panels.open('skillpicker', target); }
+  openSkillPicker(target = 0) { this.openPanel('skillpicker', target); }
   closePanel() { this.panels.close(); }
   togglePanel(id: PanelId) { if (this.panels.openId === id) this.panels.close(); else this.openPanel(id); }
   get panelOpen(): boolean { return this.panels.isOpen; }
-  get controlsBlocked(): boolean { return this.panelOpen || this.dialogueEl.style.display !== 'none'; }
+  get controlsBlocked(): boolean {
+    return this.panelOpen || this.dialogueEl.style.display !== 'none' || !this.rotateHintEl.hidden;
+  }
 
   handleBack(): boolean {
+    if (!this.rotateHintEl.hidden) {
+      this.rotateHintEl.classList.add('dismissed');
+      this.syncControlVisibility();
+      return true;
+    }
     if (this.dialogueEl.style.display !== 'none') { this.hideDialogue(); return true; }
     return this.panels.handleBack();
   }
@@ -591,26 +602,53 @@ export class MobileUI {
       this.dialogueChoicesEl.appendChild(b);
     }
     this.dialogueEl.style.display = '';
+    this.syncControlVisibility();
   }
 
-  hideDialogue() { this.dialogueEl.style.display = 'none'; clear(this.dialogueChoicesEl); }
+  hideDialogue() {
+    this.dialogueEl.style.display = 'none';
+    clear(this.dialogueChoicesEl);
+    this.syncControlVisibility();
+  }
+
+  private syncControlVisibility() {
+    this.rotateHintEl.hidden = !this.gameplayVisible || !this.touchVisible || this.panelOpen ||
+      this.dialogueEl.style.display !== 'none' || !window.matchMedia('(orientation: portrait)').matches ||
+      this.rotateHintEl.classList.contains('dismissed');
+    const active = this.gameplayVisible && !this.controlsBlocked;
+    const visible = active && this.touchVisible;
+    if (!active && !this.root.classList.contains('mui-overlay-open')) {
+      this.resetTouches();
+      this.input.clearPresses();
+      if (document.pointerLockElement === this.canvas) document.exitPointerLock?.();
+    }
+    this.root.classList.toggle('mui-hud-hidden', !this.gameplayVisible);
+    this.root.classList.toggle('mui-overlay-open', !active);
+    this.touchLayerEl.hidden = !visible;
+    this.touchLayerEl.inert = !visible;
+    this.touchLayerEl.setAttribute('aria-hidden', String(!visible));
+    this.sprintBtn.disabled = !active;
+    if (!active) {
+      this.setSprintActive(false);
+      this.input.takeLook();
+    }
+  }
 
   setGameplayVisible(visible: boolean) {
     this.gameplayVisible = visible;
-    this.root.classList.toggle('mui-hud-hidden', !visible);
-    this.touchLayerEl.hidden = !visible;
-    this.touchLayerEl.inert = !visible || !this.touchVisible || this.controlsBlocked;
-    this.touchLayerEl.setAttribute('aria-hidden', String(!visible || !this.touchVisible));
-    if (!visible) { this.setSprintActive(false); this.panels.close(); this.hideDialogue(); this.joystick.reset(); this.unifiedPad.reset(); this.lookPointerId = null; }
+    if (!visible) {
+      this.resetTouches();
+      this.panels.close();
+      this.hideDialogue();
+    }
+    this.syncControlVisibility();
   }
   isGameplayVisible(): boolean { return this.gameplayVisible; }
 
   setTouchVisible(visible: boolean) {
     this.touchVisible = visible;
     document.body.classList.toggle('mui-touch-mode', visible);
-    this.touchLayerEl.classList.toggle('hidden', !visible);
-    this.touchLayerEl.inert = !visible || !this.gameplayVisible || this.controlsBlocked;
-    this.touchLayerEl.setAttribute('aria-hidden', String(!visible || !this.gameplayVisible));
+    this.syncControlVisibility();
     this.joystick.setVisible(visible);
     this.unifiedPad.setVisible?.(visible);
   }

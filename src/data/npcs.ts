@@ -1,4 +1,44 @@
 import type { NpcDef } from './types';
+import { ALDORIA_SETTLEMENTS } from './aldoriaSettlements';
+import { createAmbientCitizen } from '../game/CitizenRoster';
+
+const LOCAL_GOODS: Record<string, string[]> = {
+  hierbas: ['hierba_curativa', 'pocion_menor'],
+  hortalizas: ['manzana', 'sopa_caliente'],
+  cantería: ['mineral_hierro', 'gema_bruta'],
+  madera: ['madera', 'flecha_cazador'],
+  cereales: ['trigo', 'pan_duro'],
+  pieles: ['cuero', 'carne_asada'],
+  pesca: ['pescado', 'sal'],
+  telas: ['tela', 'racion_viajero'],
+};
+
+const aldoriaWorkers = ALDORIA_SETTLEMENTS.flatMap(place => {
+  const goods = [...LOCAL_GOODS[place.trade], 'racion_viajero'].filter((id, index, all) => all.indexOf(id) === index);
+  const base = createAmbientCitizen(place.id, 4, [0, 8]);
+  const smith = createAmbientCitizen(place.id, 0, [9, -12]);
+  const schedule: NpcDef['schedule'] = [
+    { h0: 7, h1: 12, place: 'work' },
+    { h0: 12, h1: 13, place: 'home' },
+    { h0: 13, h1: 19, place: 'work' },
+    { h0: 19, h1: 7, place: 'home' },
+  ];
+  const smithGoods = ['mineral_hierro', 'daga_aprendiz'];
+  return [
+    {
+      ...base, id: place.id + '_comerciante', title: 'Comerciante de ' + place.name, role: 'merchant',
+      home: [-9, -12], schedule: schedule.map(entry => entry.place === 'work' ? { ...entry, place: 'market' } : entry), services: ['shop'], profession: 'merchant',
+      shop: goods, professionStock: Object.fromEntries(goods.map(id => [id, 8])), restockRate: 1,
+      dialogue: 'aldoria_local_merchant',
+    },
+    {
+      ...smith, id: place.id + '_herrero', title: 'Herrero de ' + place.name, role: 'blacksmith',
+      home: [9, 12], schedule, services: ['forge', 'shop'], profession: 'blacksmith',
+      shop: smithGoods, professionStock: Object.fromEntries(smithGoods.map(id => [id, 5])), restockRate: 1,
+      dialogue: 'aldoria_local_smith',
+    },
+  ] satisfies NpcDef[];
+});
 
 const appearance = (sex: 'male' | 'female' | 'neutral', skin = '#f2c9a6', hair = '#332a3a', eye = '#4aa8ff', outfit = '#3b4a6b') => ({
   sex, age: 20, height: 1, build: 1, skin, hairStyle: 0, hairColor: hair,
@@ -6,6 +46,7 @@ const appearance = (sex: 'male' | 'female' | 'neutral', skin = '#f2c9a6', hair =
 });
 
 export const NPCS: NpcDef[] = [
+  ...aldoriaWorkers,
   // ============================================================ ALDORIA (Humanos)
   {
     id: 'rey_aldric', name: 'Rey Aldric I', title: 'Rey de Aldoria', age: 52,

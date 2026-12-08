@@ -5,7 +5,7 @@ import { Enemy } from './Enemy';
 import { bus } from '../core/Bus';
 import { AudioSystem } from '../systems/Audio';
 import { gameplayEntityStore } from '../core/ECS';
-import { enemyAttackDash, enemyAttackImpact, enemyAttackStyle, enemyBossPhase, enemyImpactRange } from '../systems/EnemyAttacks';
+import { enemyAttackWindup, enemyAttackDash, enemyAttackImpact, enemyAttackStyle, enemyBossPhase, enemyImpactRange } from '../systems/EnemyAttacks';
 import { hasNpcLineOfSight } from './NpcCombat';
 import { resolveNpcStep } from './NpcMovement';
 import { enemyCanSeeByFacing, nearestVisibleEnemyTarget } from './EnemyTargeting';
@@ -569,13 +569,14 @@ export class CombatSystem {
           r.velocity.set(0, 0, 0);
           r.group.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
           r.state = 'windup';
-          r.timer = r.windupDuration * (isBoss ? Math.max(0.62, 1 - phase * 0.12) : 1);
+          r.windupDuration = enemyAttackWindup(r.def) * (isBoss ? Math.max(0.62, 1 - phase * 0.12) : 1);
+          r.timer = r.windupDuration;
         }
       } else if (r.state === 'windup') {
         r.group.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
         if (r.timer <= 0) {
           r.state = 'attack';
-          r.timer = 0.22;
+          r.timer = r.attackDuration;
           r.attackHit = false;
           r.attackLunged = false;
         }

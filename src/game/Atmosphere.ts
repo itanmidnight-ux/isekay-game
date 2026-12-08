@@ -3,7 +3,7 @@ import type { RegionDef } from '../data/types';
 import { hash, mulberry32, clamp } from '../core/MathUtils';
 import type { AudioSystem } from '../systems/Audio';
 
-export const REAL_SECONDS_PER_GAME_HOUR = 75;
+export const REAL_SECONDS_PER_GAME_HOUR = (15 * 60) / 12;
 export const REAL_SECONDS_PER_WORLD_DAY = REAL_SECONDS_PER_GAME_HOUR * 24;
 export const WEATHER_SLOT_SECONDS = 240;
 
@@ -84,7 +84,7 @@ export class WorldAtmosphere {
   private readonly cloudLayer: THREE.InstancedMesh;
   private readonly cloudMaterial: THREE.MeshLambertMaterial;
   private readonly cloudPuffs: CloudPuff[] = [];
-  private readonly rain: THREE.LineSegments;
+  private readonly rain: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly rainPositions: Float32Array;
   private readonly snow: THREE.Points;
   private readonly snowPositions: Float32Array;
@@ -241,7 +241,7 @@ export class WorldAtmosphere {
     }
 
     this.updateClouds(player, elapsed, indoors, region);
-    this.updatePrecipitation(dt, elapsed, player, weather.key, indoors);
+    this.updatePrecipitation(dt, elapsed, player, weather.key, indoors, region.id);
     this.updateLightning(dt, elapsed, weather.key, region.id, player, indoors);
     this.lastElapsed = elapsed;
   }
@@ -266,7 +266,7 @@ export class WorldAtmosphere {
     this.cloudLayer.instanceMatrix.needsUpdate = true;
   }
 
-  private updatePrecipitation(dt: number, elapsed: number, player: THREE.Vector3, key: string, indoors: boolean) {
+  private updatePrecipitation(dt: number, elapsed: number, player: THREE.Vector3, key: string, indoors: boolean, regionId: string) {
     const rainActive = key === 'rain' || key === 'storm' || key === 'magic_storm';
     const snowActive = key === 'snow';
     this.rain.visible = rainActive && !indoors && this.precipitation > 0.04;
@@ -274,6 +274,11 @@ export class WorldAtmosphere {
     if (!this.rain.visible && !this.snow.visible) return;
     this.rain.position.set(player.x, player.y, player.z);
     this.snow.position.set(player.x, player.y, player.z);
+    const storm = key === 'storm' || key === 'magic_storm';
+    const windHeading = hash(`${regionId}:wind`) / 0xffffffff * 2 * Math.PI;
+    const windSpeed = storm ? 2.8 + 1.3 * Math.sin(elapsed * 0.73) : 0.6;
+    this.wind.set(Math.cos(windHeading) * windSpeed, Math.sin(windHeading) * windSpeed);
+    this.rain.material.opacity = this.precipitation * (storm ? 0.64 : 0.48);
     const rain = this.rainPositions;
     const fall = (26 + this.precipitation * 24) * Math.min(Math.max(dt, 0), 0.1);
     for (let i = 0; i < this.rainCount; i++) {

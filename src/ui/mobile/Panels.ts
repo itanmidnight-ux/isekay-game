@@ -43,6 +43,7 @@ export interface PanelContext {
   applySettings(s: Settings): void;
   setA11y(patch: Partial<MobileA11y>): void;
   openSkillPicker(target: number): void;
+  onVisibilityChange(): void;
 }
 
 export interface SheetOptions {
@@ -93,7 +94,7 @@ export class Sheet {
   }
 
   private onKeyDown = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') { ev.preventDefault(); this.close(); return; }
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); this.close(); return; }
     if (ev.key !== 'Tab') return;
     const items = this.focusables();
     if (!items.length) return;
@@ -211,7 +212,11 @@ export class Panels {
       const sheet = new Sheet({
         id,
         title: this.titleFor(id),
-        onClose: () => { if (this.current === id) this.current = null; },
+        onClose: () => {
+          if (this.current !== id) return;
+          this.current = null;
+          this.ctx.onVisibilityChange();
+        },
       });
       this.sheets.set(id, sheet);
     }
@@ -243,11 +248,10 @@ export class Panels {
     if (id === 'skillpicker') this.skillPickerTarget = Math.max(0, target);
     const sheet = this.sheets.get(id);
     if (!sheet) return;
-    if (this.current && this.current !== id) {
-      const prev = this.sheets.get(this.current);
-      if (prev) prev.close();
-    }
+    const previous = this.current;
     this.current = id;
+    if (previous && previous !== id) this.sheets.get(previous)?.close();
+    this.ctx.onVisibilityChange();
     sheet.setTitle(this.titleFor(id));
     sheet.setBody(this.render(id));
     sheet.open();
@@ -613,7 +617,7 @@ export class Panels {
   }
 
   private adjustZoom(canvas: HTMLCanvasElement, map: MobileMapView, delta: number) {
-    this.mapZoom = Math.max(0.5, Math.min(4, this.mapZoom + delta));
+    this.mapZoom = Math.max(0.5, Math.min(8, this.mapZoom + delta));
     this.drawMap(canvas, map);
   }
 
@@ -882,7 +886,8 @@ export class Panels {
     wrap.appendChild(list);
 
     const row = el('div', { class: 'mui-card-actions', style: { marginTop: '14px' } }, [
-      btn('Guardar partida', 'primary', () => { this.ctx.adapter.saveGame?.(); this.ctx.notify('Partida guardada', 'good'); }),
+      btn('Reanudar', 'primary', () => this.close()),
+      btn('Guardar partida', '', () => { this.ctx.adapter.saveGame?.(); this.ctx.notify('Partida guardada', 'good'); }),
       btn('Cargar partida', '', () => { this.ctx.adapter.loadGame?.(); }),
       btn('Salir al título', 'danger', () => this.ctx.adapter.quitToMenu?.()),
     ]);

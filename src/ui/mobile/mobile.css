@@ -128,6 +128,8 @@
 .mui-root.mui-hud-hidden .mui-joy,
 .mui-root.mui-hud-hidden .mui-pad,
 .mui-root.mui-hud-hidden .mui-touch,
+.mui-root.mui-overlay-open .mui-reticle,
+.mui-root.mui-overlay-open .mui-sprint-btn,
 .mui-root.mui-overlay-open .mui-touch {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -144,6 +146,18 @@
   left: calc(var(--safe-l) + 10px);
   z-index: 50;
   pointer-events: none;
+}
+
+.mui-world-status {
+  width: fit-content;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px solid #adbad04d;
+  border-radius: 7px;
+  background: #111a28db;
+  color: #f3f6fb;
+  font-size: 0.66em;
+  font-variant-numeric: tabular-nums;
 }
 
 .mui-vitals-top {
@@ -521,8 +535,9 @@
   bottom: calc(var(--safe-b) + 14px);
   width: 128px; height: 128px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.08), rgba(10, 7, 20, 0.42) 70%);
-  border: 2px solid rgba(214, 186, 128, 0.35);
+  background: radial-gradient(circle, #1a2636b0 36%, #101823d9 37%, #10182387 68%);
+  border: 1px solid #c5d4e371;
+  box-shadow: inset 0 0 0 5px #131e2c70, 0 4px 14px #070c1550;
   pointer-events: auto;
   touch-action: none;
   opacity: 0.75;
@@ -538,8 +553,8 @@
   width: 54px; height: 54px;
   margin: -27px 0 0 -27px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff8, #e8c37a 40%, #8a6a2a);
-  border: 2px solid rgba(255, 255, 255, 0.5);
+  background: linear-gradient(150deg, #40536b, #192536);
+  border: 1px solid #d4e6ffb0;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
   transition: transform 0.05s linear;
 }
@@ -670,7 +685,7 @@
   pointer-events: none;
   transform-origin: 100% 100%;
   transform: scale(var(--mui-pad-scale, 1));
-  opacity: 0.65;
+  opacity: 0.92;
   transition: opacity 0.18s ease;
   z-index: 40;
 }
@@ -682,8 +697,8 @@
 .mui-upad-btn {
   position: absolute;
   border-radius: 50%;
-  background: rgba(22, 16, 38, 0.78);
-  border: 2px solid rgba(214, 186, 128, 0.4);
+  background: linear-gradient(150deg, #253449e8, #111a28eb);
+  border: 1px solid #adbad06b;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -692,18 +707,18 @@
   pointer-events: auto;
   touch-action: none;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(3px);
+
   transition: transform 0.09s ease, background-color 0.16s ease,
     border-color 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
 .mui-upad-btn.primary {
-  background: linear-gradient(180deg, rgba(168, 44, 60, 0.92), rgba(72, 16, 26, 0.92));
-  border-color: #ff7a86;
+  background: linear-gradient(150deg, #6a3941, #301923);
+  border-color: #f5aea9;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6), inset 0 0 12px rgba(255, 120, 140, 0.25);
 }
 
-.mui-upad-btn small { font-size: 0.4em; color: var(--mui-dim); letter-spacing: 0.01em; }
+.mui-upad-btn small { font-size: 0.48em; color: #f3f6fb; font-weight: 600; line-height: 1.05; text-wrap: balance; }
 .mui-upad-btn:active, .mui-upad-btn.pressed {
   transform: scale(0.9);
   background: rgba(232, 195, 122, 0.32);
@@ -719,19 +734,25 @@
   position: absolute;
   width: 52px; height: 52px;
   border-radius: 50%;
-  background: rgba(22, 16, 38, 0.72);
-  border: 2px solid rgba(214, 186, 128, 0.38);
+  background: linear-gradient(150deg, #253449d4, #111a28de);
+  border: 1px solid #adbad06b;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 1.25em;
   touch-action: none;
   overflow: hidden;
-  backdrop-filter: blur(3px);
+
   pointer-events: auto;
   transition: transform 0.09s ease, background-color 0.16s ease,
     border-color 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
   z-index: 41;
+}
+
+.mui-upad-skill[data-empty] {
+  border-style: dashed;
+  color: #e2eaf6;
+  opacity: 0.74;
 }
 
 .mui-upad-skill.selected {
@@ -1128,7 +1149,7 @@ body.mui-touch-mode #game-toast { display: none !important; }
   .mui-joy { width: 136px; height: 136px; }
   .mui-unified-pad { transform: scale(var(--mui-pad-scale, 0.78)); }
   .mui-dialogue { bottom: calc(var(--safe-b) + 260px); }
-  .mui-rotate-hint:not(.dismissed) { display: flex; }
+  .mui-rotate-hint:not([hidden]) { display: flex; }
   .mui-tracker { top: calc(var(--safe-t) + 180px); width: 70vw; }
   .mui-compass { width: 80vw; }
 }

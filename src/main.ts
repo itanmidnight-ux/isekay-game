@@ -662,6 +662,8 @@ class Game {
 
   enterGame() {
     if (!this.playerSave) return;
+    this.mobile?.closePanel();
+    this.mobile?.hideDialogue();
     this.pendingStrike = this.queuedAttack = undefined;
     this.npcs.setParty(this.playerSave.companions ?? []);
     if (this.player) {
@@ -762,6 +764,12 @@ class Game {
       this.gameplayVisible = inGame;
       // En el lobby, creación y carga NO se ven joystick ni botones de combate.
       this.mobile?.setGameplayVisible(inGame);
+    }
+    if (inGame && this.mobile?.controlsBlocked) {
+      this.input.takeLook();
+      if (this.input.consume('menu')) this.mobile.handleBack();
+      this.input.clearPresses();
+      return;
     }
     if (inGame && this.player && this.playerSave) {
       this.gameTime += dt;
@@ -973,7 +981,7 @@ class Game {
       const forward = new THREE.Vector3(-Math.sin(this.cameraYaw), 0, -Math.cos(this.cameraYaw));
       const right = new THREE.Vector3(Math.cos(this.cameraYaw), 0, -Math.sin(this.cameraYaw));
       const dir = forward.multiplyScalar(my).add(right.multiplyScalar(mx)).normalize();
-      const blocking = this.input.isDown('block') && p.runtime.stamina > 0;
+      const blocking = !this.mobile?.controlsBlocked && this.input.isDown('block') && p.runtime.stamina > 0;
       const locomotion = locomotionProfile(this.input.isDown('sprint'), blocking, p.runtime.stamina);
       const sprint = locomotion.sprinting;
       const speed = locomotion.speed * (p.runtime.slowTimer > 0 ? p.runtime.slowFactor : 1);
@@ -1066,7 +1074,7 @@ class Game {
   handleActions(dt: number) {
     const p = this.player!;
     this.input.consume('block');
-    const blocking = this.input.isDown('block') && p.runtime.stamina > 0;
+    const blocking = !this.mobile?.controlsBlocked && this.input.isDown('block') && p.runtime.stamina > 0;
     this.viewModel?.setBlocking(blocking);
     if (blocking) p.runtime.stamina = Math.max(0, p.runtime.stamina - dt * 7);
     const heavyPressed = this.input.consume('heavy');
@@ -1177,6 +1185,7 @@ class Game {
     const state = save.skills.find(s => s.id === skillId);
     const def = SKILLS.find(s => s.id === skillId);
     if (!state || !def) { this.notify('Habilidad no disponible', 'bad'); return; }
+    if (def.passive || def.tags?.includes('passive')) { this.notify('Esta habilidad es pasiva y no se lanza manualmente.', 'info'); return; }
     const cd = this.skillCooldowns.get(def.id) ?? 0;
     if (cd > 0) { this.notify('Habilidad en enfriamiento', 'bad'); return; }
     if (save.mp < def.mana) { this.notify('Maná insuficiente', 'bad'); return; }
@@ -1185,7 +1194,7 @@ class Game {
     const cdFactor = Progression.skillCooldownFactor(state.rank);
     this.skillCooldowns.set(def.id, def.cooldown * cdFactor);
     this.player!.playCast(0.5);
-    if (def.passive || def.tags?.includes('passive')) { this.notify('Es una habilidad pasiva y no ocupa una ranura activa.', 'info'); return; }
+    this.viewModel?.playCast();
     this.combat.cast(def, { position: () => this.player!.root.position, crit: save.stats.per + save.stats.luk }, attackPower(save, 10) * rankMult * this.player!.runtime.skillDamageMultiplier);
     this.rpg.reportSkill(def.id);
   }
