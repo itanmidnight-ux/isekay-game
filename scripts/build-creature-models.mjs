@@ -140,17 +140,35 @@ function slime() {
 
 function spider() {
   const scene = new THREE.Group(); scene.name = 'cave_spider';
-  const chitin = mat(0x263b32, 0.38, 0.12), abdomenMat = mat(0x493b2e, 0.68), marking = mat(0x8faa61, 0.72), eye = mat(0xe74e35, 0.22);
+  const chitin = mat(0x22232a, 0.48, 0.12), abdomenMat = mat(0x36252a, 0.68), marking = mat(0x726658, 0.72), eye = mat(0xb73728, 0.22);
   const body = new THREE.Group(); body.name = 'Body'; body.position.y = 0.38; scene.add(body);
   addMesh(body, 'Abdomen', new THREE.SphereGeometry(0.34, 16, 12), abdomenMat, [0, 0, -0.27], [1.08, 0.92, 1.25]);
   addMesh(body, 'Abdomen marking', new THREE.ConeGeometry(0.14, 0.31, 6), marking, [0, 0.12, -0.35], [1, 0.48, 1], [Math.PI / 2, 0, 0]);
   addMesh(body, 'Carapace', new THREE.SphereGeometry(0.25, 14, 10), chitin, [0, 0.04, 0.2], [1.1, 0.72, 1.05]);
   const head = new THREE.Group(); head.name = 'Head'; head.position.set(0, 0.02, 0.4); body.add(head);
   addMesh(head, 'Head plate', new THREE.SphereGeometry(0.18, 12, 10), chitin, [0, 0.04, 0.04], [0.92, 0.85, 0.8]);
+  const fangs = [];
   for (const side of [-1, 1]) {
     for (let row = 0; row < 2; row++) addMesh(head, 'Ocellus', sphereGeo, eye, [side * (0.07 + row * 0.055), 0.07 - row * 0.045, 0.18], [0.034 - row * 0.007, 0.04 - row * 0.008, 0.025]);
     const fang = new THREE.Group(); fang.name = side < 0 ? 'ArmL' : 'ArmR'; fang.position.set(side * 0.085, -0.09, 0.16); head.add(fang);
-    addMesh(fang, 'Chelicera', new THREE.ConeGeometry(0.045, 0.18, 7), marking, [side * 0.03, -0.065, 0.045], [1, 1, 0.8]);
+    fangs.push(fang);
+    const path = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0), new THREE.Vector3(side * 0.032, -0.036, 0.10),
+      new THREE.Vector3(side * 0.011, -0.119, 0.142), new THREE.Vector3(-side * 0.042, -0.154, 0.126),
+    ]);
+    const hook = new THREE.TubeGeometry(path, 8, 0.035, 6, false);
+    const position = hook.getAttribute('position');
+    for (let section = 0; section <= 8; section++) {
+      const center = path.getPointAt(section / 8);
+      const thickness = 1 - 0.97 * (section / 8) ** 1.45;
+      for (let sample = 0; sample <= 6; sample++) {
+        const i = section * 7 + sample;
+        position.setXYZ(i, THREE.MathUtils.lerp(center.x, position.getX(i), thickness),
+          THREE.MathUtils.lerp(center.y, position.getY(i), thickness), THREE.MathUtils.lerp(center.z, position.getZ(i), thickness));
+      }
+    }
+    hook.computeVertexNormals();
+    addMesh(fang, 'Tapered fang', hook, marking, [0, 0, 0]);
   }
   const limbs = [];
   for (const side of [-1, 1]) for (let index = 0; index < 4; index++) {
@@ -163,7 +181,7 @@ function spider() {
     between(leg, 'Tibia', knee, foot, 0.038, marking);
     addMesh(leg, 'Foot hook', new THREE.ConeGeometry(0.03, 0.13, 6), chitin, [foot[0] * 1.04, foot[1] - 0.04, foot[2] + forward * 0.035], [1, 1, 0.8], [forward * 0.3, 0, side * -0.25]);
   }
-  return { scene, body, limbs, scale: 1 };
+  return { scene, body, head, limbs, fangs, scale: 1 };
 }
 
 function stoneGolem() {
@@ -411,6 +429,38 @@ function animate(rig, name, duration, tracks) {
 function clips(rig) {
   const { scene, body, limbs } = rig;
   const moving = limbs.slice(0, limbs.length > 4 ? 8 : 4);
+  if (rig.fangs) {
+    const walk = (name, duration, swing) => {
+      const time = [0, 0.25, 0.5, 0.75, 1].map(point => point * duration);
+      return new THREE.AnimationClip(name, duration, moving.map((leg, i) => {
+        const direction = (i + Math.floor(i / 4)) % 2 ? 1 : -1;
+        const values = [0, swing, 0, -swing, 0].flatMap(angle =>
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(angle * direction, 0, angle * direction * 0.28)).toArray());
+        return new THREE.QuaternionKeyframeTrack(`${leg.name}.quaternion`, time, values);
+      }));
+    };
+    const duration = 0.8;
+    const time = [0, 0.42, 0.68, 0.83, 1].map(point => point * duration);
+    const strike = (node, poses) => new THREE.QuaternionKeyframeTrack(`${node.name}.quaternion`, time,
+      poses.flatMap(([x, y, z]) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)).toArray()));
+    const rest = [0, 0, 0];
+    const fangs = rig.fangs.map((fang, index) => {
+      const side = index ? 1 : -1;
+      return strike(fang, [rest, [-0.24, side * 0.67, 0], [0.25, -side * 0.31, 0], [0.08, 0, 0], rest]);
+    });
+    return [
+      animate(rig, 'Idle', 2.9, [[body, 'x', 0.024], [rig.head, 'y', 0.09]]),
+      walk('Walk', 0.78, 0.27), walk('Run', 0.48, 0.42),
+      new THREE.AnimationClip('Attack', duration, [
+        strike(body, [rest, [-0.19, 0, 0], [0.21, 0, 0], [0.06, 0, 0], rest]),
+        strike(rig.head, [rest, [-0.26, 0, 0], [0.18, 0, 0], rest, rest]),
+        ...fangs, ...[moving[0], moving[4]].map((leg, i) =>
+          strike(leg, [rest, [-0.28, 0, i ? 0.26 : -0.26], [0.2, 0, 0], rest, rest])),
+      ]),
+      animate(rig, 'Hit', 0.30, [[body, 'z', 0.15]]),
+      animate(rig, 'Death', 0.95, [[scene, 'z', -Math.PI / 2]]),
+    ];
+  }
   if (rig.tail && rig.head) {
     const gait = (angle) => moving.map((node, i) => [node, 'x', i === 0 || i === 3 ? angle : -angle]);
     return [

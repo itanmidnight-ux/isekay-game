@@ -1,3 +1,4 @@
+import { mobileIcon } from './icons';
 // ============================================================================
 //  ISEKAI — Paneles (hojas modales) de la interfaz móvil
 //  Todos son accesibles: diálogo modal, foco atrapado, cierre con Escape,
@@ -71,6 +72,10 @@ export class Sheet {
     const titleId = 'mui-title-' + opts.id;
     this.titleEl = el('h2', { id: titleId, text: opts.title });
     this.head = el('div', { class: 'mui-sheet-head' }, [this.titleEl]);
+    if (opts.id === 'pause') {
+      this.head.classList.add('mui-icon-menu-head');
+      this.head.append(mobileIcon('menu'));
+    }
     if (opts.showClose !== false) {
       const close = el('button', {
         class: 'mui-icon-btn', type: 'button', text: '✕',
@@ -863,36 +868,24 @@ export class Panels {
 
   // --- Menú ----------------------------------------------------------------
   private renderPause(): HTMLElement {
-    const wrap = el('div');
-    const list = el('div', { class: 'mui-list' });
-    const entry = (label: string, icon: string, id: PanelId) => {
-      const b = el('button', { class: 'mui-card', type: 'button', style: { width: '100%', textAlign: 'left' } }, [
-        el('div', { class: 'mui-card-icon', text: icon, attrs: { 'aria-hidden': 'true' } }),
-        el('div', { class: 'mui-card-main' }, [el('div', { class: 'mui-card-title', text: label })]),
-      ]);
-      b.addEventListener('click', () => this.open(id));
-      return b;
-    };
-    list.appendChild(entry('Inventario', '🎒', 'inventory'));
-    list.appendChild(entry('Manual del personaje', '📘', 'character'));
-    list.appendChild(entry('Habilidades', '📖', 'skills'));
-    list.appendChild(entry('Misiones', '📜', 'quests'));
-    list.appendChild(entry('Mapa', '🗺', 'map'));
-    list.appendChild(entry('Taller', '🛠', 'craft'));
-    list.appendChild(entry('Gremio', '🛡', 'guild'));
-    list.appendChild(entry('Reputación', '🏵', 'reputation'));
-    list.appendChild(entry('Ajustes', '⚙', 'settings'));
-    list.appendChild(entry('Ayuda', '❓', 'help'));
-    wrap.appendChild(list);
-
-    const row = el('div', { class: 'mui-card-actions', style: { marginTop: '14px' } }, [
-      btn('Reanudar', 'primary', () => this.close()),
-      btn('Guardar partida', '', () => { this.ctx.adapter.saveGame?.(); this.ctx.notify('Partida guardada', 'good'); }),
-      btn('Cargar partida', '', () => { this.ctx.adapter.loadGame?.(); }),
-      btn('Salir al título', 'danger', () => this.ctx.adapter.quitToMenu?.()),
-    ]);
-    wrap.appendChild(row);
-    return wrap;
+    const grid = el('div', { class: 'mui-menu-icons' });
+    const entry = (label: string, icon: string, action: () => void) => el('button', {
+      class: 'mui-menu-icon', type: 'button', attrs: { title: label },
+      aria: { label }, on: { click: action },
+    }, [mobileIcon(icon)]);
+    const destinations: [string, PanelId][] = [
+      ['Inventario', 'inventory'], ['Manual del personaje', 'character'], ['Habilidades', 'skills'],
+      ['Misiones', 'quests'], ['Mapa', 'map'], ['Taller', 'craft'], ['Gremio', 'guild'],
+      ['Reputación', 'reputation'], ['Ajustes', 'settings'], ['Ayuda', 'help'],
+    ];
+    for (const [label, id] of destinations) grid.append(entry(label, id, () => this.open(id)));
+    grid.append(
+      entry('Reanudar', 'resume', () => this.close()),
+      entry('Guardar partida', 'save', () => { this.ctx.adapter.saveGame?.(); this.ctx.notify('Partida guardada', 'good'); }),
+      entry('Cargar partida', 'load', () => this.ctx.adapter.loadGame?.()),
+      entry('Salir al título', 'exit', () => this.ctx.adapter.quitToMenu?.()),
+    );
+    return grid;
   }
 
   // --- Ayuda ---------------------------------------------------------------

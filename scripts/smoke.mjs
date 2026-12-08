@@ -145,6 +145,9 @@ try {
   await evaluate(`document.querySelector('[data-a="start"]').click()`);
   await waitFor(`document.body.classList.contains('in-game') && document.querySelector('[data-upad-id="attack"]')`, 60000);
   results.gameStarted = true;
+  await waitFor(`[...document.querySelectorAll('.mui-upad-btn')].length >= 6 &&
+    [...document.querySelectorAll('.mui-upad-btn')].every(button =>
+      button.querySelector('svg') && button.getAttribute('aria-label') && !button.textContent.trim())`);
   const requireDetail = process.env.ISEKAI_REQUIRE_DETAIL === '1';
   if (requireDetail) {
     const suffix = measureQuality && process.env.ISEKAI_AUDIT_TIER === 'ultra' ? '' : '-mobile';
@@ -192,7 +195,7 @@ try {
   const screenshotPath = '/tmp/opencode/isekai-town.png';
   await mkdir(dirname(screenshotPath), { recursive: true });
   await writeFile(screenshotPath, Buffer.from(townShot.data, 'base64'));
-  results.safeSpawnInteract = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
+  results.safeSpawnInteract = await evaluate(`document.querySelector('[data-upad-id="interact"]')?.getAttribute('aria-label') || ''`);
 
   results.firstPerson = await evaluate(`document.querySelector('.mui-root').classList.contains('mui-fp') && !document.querySelector('.mui-cam-btn')`);
   const manaText = 'document.querySelector(".mui-bar-mp")?.getAttribute("aria-valuenow")';
@@ -221,8 +224,11 @@ try {
   const mapShot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile('/tmp/opencode/isekai-map.png', Buffer.from(mapShot.data, 'base64'));
   await evaluate(`document.querySelector('[aria-label="Abrir menú"]').click()`);
-  await waitFor(`[...document.querySelectorAll('.mui-sheet button')].some(b => b.textContent.trim() === 'Guardar partida')`);
-  await evaluate(`[...document.querySelectorAll('.mui-sheet button')].find(b => b.textContent.trim() === 'Guardar partida').click()`);
+  await waitFor(`[...document.querySelectorAll('.mui-sheet button')].some(b => b.getAttribute('aria-label') === 'Guardar partida')`);
+  await waitFor(`document.querySelectorAll('.mui-menu-icon').length === 14 &&
+    [...document.querySelectorAll('.mui-menu-icon')].every(button =>
+      button.querySelector('svg') && button.getAttribute('aria-label') && !button.textContent.trim())`);
+  await evaluate(`[...document.querySelectorAll('.mui-sheet button')].find(b => b.getAttribute('aria-label') === 'Guardar partida').click()`);
   await waitFor(`document.body.innerText.includes('Partida guardada en ranura 1')`);
   results.saved = true;
   results.pauseHidesCombat = await evaluate(combatHidden);
@@ -234,8 +240,8 @@ try {
   await evaluate(`document.querySelector('[aria-label="Cerrar Menú"]').click()`);
   await waitFor(`!(${combatHidden})`);
   await touch('[aria-label="Abrir menú"]');
-  await evaluate(`[...document.querySelectorAll('[role="dialog"] .mui-card')]
-    .find(button => button.getBoundingClientRect().width > 0 && button.querySelector('.mui-card-title')?.textContent === 'Inventario').click()`);
+  await waitFor(`document.querySelector('.mui-menu-icon[aria-label="Inventario"]')?.getBoundingClientRect().width > 0`);
+  await evaluate(`document.querySelector('.mui-menu-icon[aria-label="Inventario"]').click()`);
   await waitFor(`document.querySelector('[aria-label="Cerrar Inventario"]')?.getBoundingClientRect().width > 0`);
   results.inventoryHidesCombat = await evaluate(combatHidden);
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
@@ -357,7 +363,7 @@ try {
 
   await loadAt([230, 0, -188.2], Math.PI);
   await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`);
-  results.dungeonEntranceLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
+  results.dungeonEntranceLabel = await evaluate(`document.querySelector('[data-upad-id="interact"]')?.getAttribute('aria-label') || ''`);
   await touchInteract();
   await waitFor(`document.body.innerText.includes('Cueva de los Lobos · Piso 1/3')`, 15000);
   results.dungeonEntered = true;
@@ -377,7 +383,7 @@ try {
   } finally {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...moveLeft });
   }
-  results.dungeonExitLabel = await evaluate(`document.querySelector('[data-upad-id="interact"] small')?.textContent || ''`);
+  results.dungeonExitLabel = await evaluate(`document.querySelector('[data-upad-id="interact"]')?.getAttribute('aria-label') || ''`);
   await touchInteract();
   await waitFor(`${interactLabel}?.startsWith('Entrar: Cueva de los Lobos')`, 15000);
   results.dungeonExited = true;

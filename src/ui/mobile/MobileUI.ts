@@ -1,3 +1,4 @@
+import { mobileIcon } from './icons';
 // ============================================================================
 //  ISEKAI — Orquestador de la interfaz móvil y táctil (HUD estilo Genshin/BDO)
 // ============================================================================
@@ -272,34 +273,34 @@ export class MobileUI {
 
   private buildTopRight() {
     this.lockBtn = el('button', {
-      class: 'mui-icon-btn mui-lock-btn', type: 'button', text: '🎯',
+      class: 'mui-icon-btn mui-lock-btn', type: 'button',
       aria: { label: 'Fijar objetivo', pressed: 'false' },
       on: { click: () => this.toggleLock() },
-    });
+    }, [mobileIcon('lock')]);
 
     this.mapBtn = el('button', {
-      class: 'mui-icon-btn mui-map-btn', type: 'button', text: '🗺',
+      class: 'mui-icon-btn mui-map-btn', type: 'button',
       aria: { label: 'Abrir mapa mundial' },
       on: { click: () => this.togglePanel('map') },
-    });
+    }, [mobileIcon('map')]);
 
     this.fsBtn = el('button', {
-      class: 'mui-icon-btn', type: 'button', text: '⛶',
+      class: 'mui-icon-btn', type: 'button',
       aria: { label: 'Pantalla completa' },
       on: { click: () => this.toggleFullscreen() },
-    });
+    }, [mobileIcon('fullscreen')]);
 
     this.menuBtn = el('button', {
-      class: 'mui-icon-btn', type: 'button', text: '☰',
+      class: 'mui-icon-btn', type: 'button',
       aria: { label: 'Abrir menú' },
       on: { click: () => this.togglePanel('pause') },
-    });
+    }, [mobileIcon('menu')]);
 
     this.sprintBtn = el('button', {
-      class: 'mui-icon-btn mui-sprint-btn', type: 'button', text: '🏃',
+      class: 'mui-icon-btn mui-sprint-btn', type: 'button',
       aria: { label: 'Correr', pressed: 'false' },
       on: { click: () => this.toggleSprint() },
-    });
+    }, [mobileIcon('sprint')]);
 
     this.minimap = new Minimap(104);
 

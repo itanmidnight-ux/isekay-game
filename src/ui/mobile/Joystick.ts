@@ -42,7 +42,6 @@ export class Joystick {
     });
     this.knob = el('div', { class: 'mui-joy-knob', attrs: { 'aria-hidden': 'true' } });
     this.root.appendChild(this.knob);
-    this.root.appendChild(el('div', { class: 'mui-joy-label', text: 'MOVER', attrs: { 'aria-hidden': 'true' } }));
 
     this.root.addEventListener('pointerdown', this.onDown, { passive: false });
     this.root.addEventListener('pointermove', this.onMove, { passive: false });

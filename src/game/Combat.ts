@@ -586,24 +586,27 @@ export class CombatSystem {
           r.state = 'attack';
           r.timer = r.attackDuration;
           r.attackHit = false;
-          r.attackLunged = false;
+          r.attackLungeDistance = Math.min(enemyAttackDash(r.def), Math.max(0, dist - r.def.attackRange * 0.65));
+          r.attackLungeApplied = 0;
         }
       } else if (r.state === 'attack') {
-        if (!r.attackLunged) {
-          const dash = enemyAttackDash(r.def);
-          if (dash > 0 && dist > 0.01) {
-            const direction = toPlayer.normalize();
-            const distance = Math.min(dash, Math.max(0, dist - r.def.attackRange * 0.65));
-            const stepCount = Math.max(1, Math.ceil(distance / 0.2));
-            for (let step = 0; step < stepCount; step++) {
-              const nextX = r.group.position.x + direction.x * distance / stepCount;
-              const nextZ = r.group.position.z + direction.z * distance / stepCount;
-              if (this.hooks.collides?.(nextX, nextZ, Math.max(0.35, r.def.scale * 0.45))) break;
-              r.group.position.x = nextX;
-              r.group.position.z = nextZ;
+        const approach = THREE.MathUtils.smoothstep(1 - r.timer / r.attackDuration, 0, 0.45);
+        const intended = r.attackLungeDistance * approach;
+        const advance = intended - r.attackLungeApplied;
+        if (advance > 0) {
+          const steps = Math.ceil(advance / 0.2);
+          const dx = Math.sin(r.group.rotation.y) * advance / steps;
+          const dz = Math.cos(r.group.rotation.y) * advance / steps;
+          for (let step = 0; step < steps; step++) {
+            const x = r.group.position.x + dx, z = r.group.position.z + dz;
+            if (this.hooks.collides?.(x, z, Math.max(0.35, r.def.scale * 0.45))) {
+              r.attackLungeDistance = 0;
+              break;
             }
+            r.group.position.x = x;
+            r.group.position.z = z;
           }
-          r.attackLunged = true;
+          r.attackLungeApplied = intended;
         }
         if (!r.attackHit && r.timer <= r.attackDuration * 0.55) {
           const resist = target?.id === 'player' ? player.resist?.(r.def.element) ?? 0 : 0;

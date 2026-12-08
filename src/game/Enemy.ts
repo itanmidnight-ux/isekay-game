@@ -38,7 +38,8 @@ export interface EnemyRuntime {
   timer: number;
   velocity: THREE.Vector3;
   attackHit: boolean;
-  attackLunged: boolean;
+  attackLungeDistance: number;
+  attackLungeApplied: number;
   phase: number;
   /** Current health-driven boss phase (zero-based). */
   bossPhase: number;
@@ -351,7 +352,7 @@ export class Enemy {
     gameplayEntityStore.setAIState(entityId, 'idle');
     const runtime = {
       entityId, def, group, hp: def.hp, maxHp: def.hp, state: 'idle', timer: Math.random() * 2,
-      velocity: new THREE.Vector3(), attackHit: false, attackLunged: false, phase: Math.random() * 6, bossPhase: 0,
+      velocity: new THREE.Vector3(), attackHit: false, attackLungeDistance: 0, attackLungeApplied: 0, phase: Math.random() * 6, bossPhase: 0,
       home: position.clone(), healthBar, visual: rig.visual, body: rig.body, head: rig.head,
       leftArm: rig.leftArm, rightArm: rig.rightArm, leftLeg: rig.leftLeg, rightLeg: rig.rightLeg,
       windupDuration: enemyAttackWindup(def), attackDuration: 0.22, targeted: false, exposedTimer: 0,
@@ -1041,7 +1042,7 @@ export class Enemy {
       }
     } else if (r.state === 'attack') {
       const p = clamp(1 - r.timer / Math.max(0.01, r.attackDuration), 0, 1);
-      const strike = p < 0.38 ? smoothstep(p / 0.38) : 1 - smoothstep((p - 0.38) / 0.62);
+      const strike = p < 0.45 ? smoothstep(p / 0.45) : 1 - smoothstep((p - 0.45) / 0.55);
       r.rightArm.rotation.x = lerp(-2.2, -0.18, strike);
       r.rightArm.rotation.z = lerp(-0.55, 0.42, strike);
       r.leftArm.rotation.x = lerp(-1.35, -0.45, strike);

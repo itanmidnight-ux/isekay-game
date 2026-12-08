@@ -559,11 +559,6 @@
   transition: transform 0.05s linear;
 }
 
-.mui-joy-label {
-  position: absolute; left: 0; right: 0; bottom: -18px;
-  text-align: center; font-size: 0.58em; color: var(--mui-dim);
-}
-
 /* Action Pad (abajo-derecha, circular) */
 .mui-pad {
   position: absolute;
@@ -718,7 +713,6 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6), inset 0 0 12px rgba(255, 120, 140, 0.25);
 }
 
-.mui-upad-btn small { font-size: 0.48em; color: #f3f6fb; font-weight: 600; line-height: 1.05; text-wrap: balance; }
 .mui-upad-btn:active, .mui-upad-btn.pressed {
   transform: scale(0.9);
   background: rgba(232, 195, 122, 0.32);
@@ -1233,3 +1227,17 @@ body.mui-touch-mode #game-toast { display: none !important; }
   padding: 10px 12px; border-left: 3px solid #b68bdb; border-radius: 8px;
   background: rgba(255,255,255,.055); color: #ded8ef; line-height: 1.45; font-size: .88rem;
 }
+
+.mui-action-icon { display: block; width: 1.14em; height: 1.14em; pointer-events: none; }
+.mui-menu-icons { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.mui-sheet .mui-menu-icon {
+  min-height: 54px; display: grid; place-items: center; color: #e9edf6; font-size: 25px;
+  border: 1px solid #a8b9d54d; border-radius: 14px; background: #15253b;
+}
+.mui-menu-icon:focus-visible { outline: 2px solid #f3d48c; outline-offset: 2px; }
+.mui-menu-icon:active { background: #2c4566; }
+
+@media (max-width: 520px) { .mui-menu-icons { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.mui-icon-menu-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.mui-icon-menu-head > .mui-action-icon { color: #f3d48c; font-size: 24px; }

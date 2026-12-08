@@ -97,7 +97,7 @@
     },
     {
       "file": "CaveSpider.glb",
-      "triangles": 2876,
+      "triangles": 3040,
       "triangleBudget": 7000,
       "animations": [
         "Idle",
