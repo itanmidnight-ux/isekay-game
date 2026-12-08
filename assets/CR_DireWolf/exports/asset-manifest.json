@@ -1,0 +1,23 @@
+{
+  "asset": "CR_DireWolf",
+  "units": "metres",
+  "triangles": 6260,
+  "budget_triangles": 12000,
+  "animations": [
+    "Idle",
+    "Walk"
+  ],
+  "inferred": [
+    "opposite side",
+    "front silhouette",
+    "paw pads",
+    "fur strand detail"
+  ],
+  "materials": [
+    "AMBER_EYES",
+    "ARCANE_RUNES",
+    "MUZZLE_FUR",
+    "NOSE_CLAWS",
+    "WOLF_FUR"
+  ]
+}

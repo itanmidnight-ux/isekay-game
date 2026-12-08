@@ -1,0 +1,177 @@
+{
+  "collection": "ISEKAI authored creature models",
+  "source": "Generated from the checked-in scripts/build-creature-models.mjs using Three.js primitives and materials.",
+  "license": "Original project-authored assets; no third-party model files or textures used.",
+  "units": "metres",
+  "assets": [
+    {
+      "file": "GoblinRaider.glb",
+      "triangles": 2464,
+      "triangleBudget": 6000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "OrcWarrior.glb",
+      "triangles": 2496,
+      "triangleBudget": 7000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "SkeletonWarrior.glb",
+      "triangles": 2164,
+      "triangleBudget": 6000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "ElfRanger.glb",
+      "triangles": 2464,
+      "triangleBudget": 6000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "DwarfSmith.glb",
+      "triangles": 2860,
+      "triangleBudget": 6000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "DemonKnight.glb",
+      "triangles": 2564,
+      "triangleBudget": 7000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "SlimeGreen.glb",
+      "triangles": 3616,
+      "triangleBudget": 5000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "CaveSpider.glb",
+      "triangles": 2876,
+      "triangleBudget": 7000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "StoneGolem.glb",
+      "triangles": 1644,
+      "triangleBudget": 10000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "YoungDragon.glb",
+      "triangles": 3024,
+      "triangleBudget": 12000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "DemonLord.glb",
+      "triangles": 2680,
+      "triangleBudget": 16000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "WildBoar.glb",
+      "triangles": 2264,
+      "triangleBudget": 6000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    },
+    {
+      "file": "StormEagle.glb",
+      "triangles": 2464,
+      "triangleBudget": 7000,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Attack",
+        "Hit",
+        "Death"
+      ]
+    }
+  ]
+}

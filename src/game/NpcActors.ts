@@ -1,0 +1,812 @@
+import * as THREE from 'three';
+import type { NpcDef, EnemyDef } from '../data/types';
+import { box, cyl, cone, sph, mergedMesh, transform, type Part } from '../world/Build';
+import { makeTextTexture, surfaceDetail, toonGradient } from '../render/Materials';
+import { NpcBrain } from './NpcAI';
+import type { Enemy } from './Enemy';
+import { loadGLB, playAnimation, GLB_ASSETS } from '../loaders/GLBLoader';
+import { raceAssetForNpc } from '../loaders/CreatureAssets';
+import { EntityComponent, gameplayEntityStore } from '../core/ECS';
+import { npcRoutineWorldPoints } from './NpcLocation';
+import { resolveNpcStep } from './NpcMovement';
+import { createAmbientCitizen } from './CitizenRoster';
+import { isSceneObjectVisible, type EnemyTargetCandidate } from './EnemyTargeting';
+
+export interface NpcActor {
+  entityId: number;
+  def: NpcDef;
+  group: THREE.Group;
+  body: THREE.Group;
+  label: THREE.Sprite;
+  marker?: THREE.Sprite;
+  phase: number;
+  wanderTarget?: THREE.Vector3;
+  timer: number;
+  isVillager: boolean;
+  brain: NpcBrain;
+  intent: string;
+  attackCooldown: number;
+  health: number;
+  maxHealth: number;
+  downTimer: number;
+  /** Animation mixer for GLB models. */
+  mixer?: THREE.AnimationMixer;
+  /** Current animation action. */
+  currentAction?: THREE.AnimationAction;
+  /** Whether using procedural or GLB animation. */
+  useGLBAnimation: boolean;
+  /** GLB animations. */
+  glbAnimations?: THREE.AnimationClip[];
+  /** GLB model reference. */
+  glbModel?: THREE.Group;
+  proceduralRaceDecor?: THREE.Object3D[];
+  /** Combined procedural fallback mesh and shared in-flight GLB request. */
+  proceduralMesh?: THREE.Mesh;
+  glbLoad?: Promise<void>;
+  /** Rutina ya expresada en coordenadas globales del mundo. */
+  homePosition: THREE.Vector3;
+  workPosition: THREE.Vector3;
+  saluteArm?: THREE.Group;
+  saluteTimer: number;
+  saluteCooldown: number;
+}
+
+export interface NpcActorOptions {
+  groundY: (x: number, z: number) => number;
+  townOffset?: (townId: string) => [number, number];
+  townAnchor?: (townId: string, anchor: 'gate' | 'castle') => [number, number] | undefined;
+  collides?: (x: number, z: number, radius: number) => boolean;
+  villagersPerTown?: number;
+}
+
+export interface NpcActorSave {
+  id: string;
+  position: [number, number, number];
+  rotation: number;
+  intent: string;
+  activity: string;
+  health?: number;
+  downTimer?: number;
+}
+
+/** Etiqueta flotante reutilizable para NPCs y enemigos. */
+export class FloatingLabel {
+  private static pool: FloatingLabel[] = [];
+  private static labelTexture: THREE.CanvasTexture | null = null;
+  public sprite: THREE.Sprite;
+  public inUse = false;
+
+  static getLabel(text: string, color: string, size: number, yOffset: number): FloatingLabel {
+    let label = this.pool.find(l => !l.inUse);
+    if (!label) {
+      const material = new THREE.SpriteMaterial({
+        map: this.getTexture(),
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+      label = new FloatingLabel(new THREE.Sprite(material));
+      this.pool.push(label);
+    }
+    label.inUse = true;
+    label.update(text, color, size, yOffset);
+    return label;
+  }
+
+  static release(label: FloatingLabel) {
+    label.inUse = false;
+    label.sprite.visible = false;
+  }
+
+  static releaseAll() {
+    for (const l of this.pool) { l.inUse = false; l.sprite.visible = false; }
+  }
+
+  private static getTexture(): THREE.CanvasTexture {
+    if (!this.labelTexture) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 64;
+      this.labelTexture = new THREE.CanvasTexture(canvas);
+      this.labelTexture.needsUpdate = true;
+    }
+    return this.labelTexture;
+  }
+
+  constructor(sprite: THREE.Sprite) {
+    this.sprite = sprite;
+    this.sprite.renderOrder = 20;
+    this.sprite.visible = false;
+  }
+
+  update(text: string, color: string, size: number, yOffset: number) {
+    const texture = FloatingLabel.getTexture();
+    const canvas = texture.image as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = `bold ${size}px 'Noto Sans', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    // Sombra
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillText(text, canvas.width / 2 + 1, canvas.height / 2 + 1);
+    // Texto
+    ctx.fillStyle = color;
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+    texture.needsUpdate = true;
+    this.sprite.scale.set(size * 0.08, size * 0.02, 1);
+    this.sprite.position.y = yOffset;
+    this.sprite.visible = true;
+  }
+}
+
+/**
+ * NPC visibles en el mundo 3D. Cada actor es un único mesh fusionado
+ * (1 draw call) más una etiqueta opcional, para no castigar el rendimiento
+ * en Android. Los aldeanos son figuras de relleno con nombres genéricos.
+ */
+export class NpcActors {
+  readonly group = new THREE.Group();
+  readonly partyGroup = new THREE.Group();
+  readonly actors = new Map<string, NpcActor>();
+  private opts: NpcActorOptions;
+  private labels: THREE.Sprite[] = [];
+  private enemyLabels = new Map<string, FloatingLabel>();
+  private companionIds: string[] = [];
+  private dungeonMode = false;
+  private partyVisible = true;
+  private companionReturnPositions = new Map<string, THREE.Vector3>();
+  private readonly combatTargetCache = new Map<string, EnemyTargetCandidate & { receiveDamage(amount: number, element: string): void }>();
+  private readonly combatTargetBuffer: (EnemyTargetCandidate & { receiveDamage(amount: number, element: string): void })[] = [];
+  private scene: THREE.Scene;
+
+  constructor(scene: THREE.Scene, defs: readonly NpcDef[], opts: NpcActorOptions) {
+    this.scene = scene;
+    this.opts = opts;
+    scene.add(this.group);
+    this.partyGroup.name = 'companion-party';
+    scene.add(this.partyGroup);
+    for (const def of defs) this.spawn(def);
+  }
+
+  setParty(ids: readonly string[]) {
+    this.companionIds = ids.filter((id, index) => ids.indexOf(id) === index && this.actors.get(id)?.def.companion).slice(0, 3);
+    for (const actor of this.actors.values()) {
+      const parent = this.companionIds.includes(actor.def.id) ? this.partyGroup : this.group;
+      if (actor.group.parent !== parent) parent.add(actor.group);
+    }
+    this.partyGroup.visible = this.partyVisible;
+  }
+
+  isCompanion(id: string) { return this.companionIds.includes(id); }
+
+  setPartyVisible(visible: boolean) {
+    this.partyVisible = visible;
+    this.partyGroup.visible = visible;
+  }
+
+  setDungeonMode(active: boolean, playerPosition: THREE.Vector3, playerRotation = 0) {
+    if (active === this.dungeonMode) return;
+    this.dungeonMode = active;
+    if (active) {
+      this.companionIds.forEach((id, index) => {
+        const actor = this.actors.get(id);
+        if (!actor) return;
+        if (!this.companionReturnPositions.has(id)) this.companionReturnPositions.set(id, actor.group.position.clone());
+        this.setFormationPosition(actor, playerPosition, playerRotation, index);
+      });
+      this.setPartyVisible(true);
+    } else {
+      for (const [id, position] of this.companionReturnPositions) {
+        const actor = this.actors.get(id);
+        if (actor) actor.group.position.copy(position);
+      }
+      this.companionReturnPositions.clear();
+    }
+  }
+
+  serializeCompanionReturns() {
+    return [...this.companionReturnPositions].map(([id, position]) => ({
+      id, position: [position.x, position.y, position.z] as [number, number, number],
+    }));
+  }
+
+  restoreCompanionReturns(entries: readonly { id: string; position: [number, number, number] }[] = []) {
+    this.companionReturnPositions.clear();
+    for (const entry of entries) {
+      if (this.companionIds.includes(entry.id) && entry.position.length === 3 && entry.position.every(Number.isFinite)) {
+        this.companionReturnPositions.set(entry.id, new THREE.Vector3(...entry.position));
+      }
+    }
+  }
+
+  private setFormationPosition(actor: NpcActor, player: THREE.Vector3, rotation: number, slot: number) {
+    const side = slot === 0 ? -1 : slot === 1 ? 1 : 0;
+    const back = slot === 2 ? 2.5 : 2.0;
+    const x = Math.sin(rotation), z = Math.cos(rotation);
+    const tx = player.x - x * back + z * side * 1.1;
+    const tz = player.z - z * back - x * side * 1.1;
+    actor.group.position.set(tx, this.dungeonMode ? 0 : this.opts.groundY(tx, tz), tz);
+  }
+
+  serializeActors(): NpcActorSave[] {
+    return [...this.actors.values()].map(actor => ({
+      id: actor.def.id,
+      position: [actor.group.position.x, actor.group.position.y, actor.group.position.z],
+      rotation: actor.body.rotation.y,
+      intent: actor.intent,
+      activity: actor.brain.decision.intent,
+      health: actor.health,
+      downTimer: actor.downTimer,
+    }));
+  }
+
+  restoreActors(saves: readonly NpcActorSave[] = []): void {
+    for (const saved of saves) {
+      if (!saved || typeof saved.id !== 'string' || !Array.isArray(saved.position) || saved.position.length !== 3) continue;
+      const actor = this.actors.get(saved.id);
+      if (!actor || saved.position.length !== 3 || !saved.position.every(Number.isFinite)) continue;
+      actor.group.position.set(...saved.position);
+      actor.body.rotation.y = Number.isFinite(saved.rotation) ? saved.rotation : 0;
+      actor.intent = saved.intent || actor.intent;
+      actor.health = Number.isFinite(saved.health) ? Math.max(0, Math.min(actor.maxHealth, saved.health!)) : actor.maxHealth;
+      actor.downTimer = Number.isFinite(saved.downTimer) ? Math.max(0, saved.downTimer!) : 0;
+      actor.group.visible = actor.health > 0;
+      gameplayEntityStore.health[actor.entityId] = actor.health;
+      gameplayEntityStore.setAIState(actor.entityId, saved.activity || 'idle');
+      gameplayEntityStore.x[actor.entityId] = saved.position[0];
+      gameplayEntityStore.y[actor.entityId] = saved.position[1];
+      gameplayEntityStore.z[actor.entityId] = saved.position[2];
+    }
+  }
+
+  /** Clona un NPC con su apariencia actual, incluido el modelo de guardia si ya cargó. */
+  cloneForInterior(id: string): THREE.Group | undefined {
+    const actor = this.actors.get(id);
+    if (!actor) return undefined;
+    const display = actor.group.clone(true);
+    display.position.set(0, 0, -3.15);
+    display.rotation.y = 0;
+    display.visible = true;
+    return display;
+  }
+
+  async spawnWithGLB(def: NpcDef, townOffset?: [number, number]): Promise<NpcActor> {
+    const actor = this.spawn(def, townOffset);
+    if (def.role === 'guard') await this.attachGuardModel(actor);
+    else if (raceAssetForNpc(def)) await this.attachRaceModel(actor);
+    return actor;
+  }
+
+  private attachRaceModel(actor: NpcActor): Promise<void> {
+    const asset = raceAssetForNpc(actor.def);
+    if (!asset || actor.glbModel) return Promise.resolve();
+    if (actor.glbLoad) return actor.glbLoad;
+    actor.glbLoad = (async () => {
+      try {
+        const glb = await loadGLB(asset);
+        if (this.actors.get(actor.def.id) !== actor) return;
+        glb.scene.scale.multiplyScalar(actor.def.appearance.height);
+        actor.glbModel = glb.scene;
+        actor.glbModel.visible = false;
+        actor.body.add(glb.scene);
+        actor.mixer = glb.mixer ?? undefined;
+        actor.glbAnimations = glb.animations;
+        actor.useGLBAnimation = !!glb.mixer;
+        if (glb.mixer) playAnimation(glb.mixer, glb.animations, 'Idle');
+      } catch (error) {
+        console.warn(`No se pudo cargar el modelo de raza ${actor.def.id}; se conserva el procedural.`, error);
+      } finally {
+        actor.glbLoad = undefined;
+      }
+    })();
+    return actor.glbLoad;
+  }
+
+  private attachGuardModel(actor: NpcActor): Promise<void> {
+    if (actor.glbModel) return Promise.resolve();
+    if (actor.glbLoad) return actor.glbLoad;
+    actor.glbLoad = (async () => {
+      try {
+        const glb = await loadGLB(GLB_ASSETS.guildGuard);
+        if (this.actors.get(actor.def.id) !== actor) return;
+        actor.glbModel = glb.scene;
+        actor.glbModel.visible = false;
+        actor.body.add(glb.scene);
+        actor.mixer = glb.mixer ?? undefined;
+        actor.glbAnimations = glb.animations;
+        actor.useGLBAnimation = !!glb.mixer;
+        if (glb.mixer) playAnimation(glb.mixer, glb.animations, 'Idle');
+      } catch (error) {
+        console.warn(`No se pudo cargar el modelo de guardia ${actor.def.id}; se conserva el procedural.`, error);
+      } finally {
+        actor.glbLoad = undefined;
+      }
+    })();
+    return actor.glbLoad;
+  }
+
+  spawn(def: NpcDef, townOffset?: [number, number]) {
+    const [ox, oz] = townOffset ?? this.opts.townOffset?.(def.town) ?? [0, 0];
+    const points = npcRoutineWorldPoints(def, [ox, oz], this.opts.townAnchor?.(def.town, 'castle'));
+    const x = points.work[0];
+    const z = points.work[1];
+    const y = this.opts.groundY(x, z);
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    group.userData.entityType = 'npc';
+    group.userData.npcId = def.id;
+
+    const body = new THREE.Group();
+    const skin = new THREE.Color(def.appearance.skin).getHex();
+    const hair = new THREE.Color(def.appearance.hairColor).getHex();
+    const outfit = new THREE.Color(def.appearance.outfitColor).getHex();
+    const isDwarf = def.race === 'enano';
+    const isElf = def.race === 'elfo';
+    const isDemon = def.race === 'demonio';
+    const isBeastkin = def.race === 'semihumano';
+    const raceScale = isDwarf ? 0.82 : isElf ? 1.03 : 1;
+    const age = def.appearance.age || def.age;
+    const ageScale = age < 14 ? 0.78 : age < 18 ? 0.9 : age >= 65 ? 0.96 : 1;
+    const scale = raceScale * ageScale * def.appearance.height;
+
+    const parts: Part[] = [];
+    const proceduralRaceDecor: THREE.Object3D[] = [];
+    const guard = def.role === 'guard';
+    const cloth = guard ? 0x536981 : outfit;
+    const metal = 0xaebdca;
+    const leather = 0x4b3428;
+    const gold = 0xc08a4a;
+    const royalBlue = 0x2a3a5a;
+    const demonHorn = 0x2b1a3a;
+    const demonWing = 0x3a1a2a;
+
+    // Torso con capas de ropa, cinturón, hombreras
+    parts.push(cyl(0.25, 0.31, 0.64, 12, 0, 1.14, 0, cloth));
+    parts.push(cyl(0.29, 0.29, 0.09, 12, 0, 0.86, 0, leather));
+    parts.push(box(0.1, 0.09, 0.045, 0, 0.86, 0.285, 0, 0xd8b46a));
+    parts.push(cyl(0.24, 0.34, 0.28, 12, 0, 0.77, 0, cloth));
+    
+    // Brazos con mangas y guantes
+    for (const side of [-1, 1]) {
+      parts.push(cyl(0.08, 0.095, 0.53, 8, side * 0.13, 0.47, 0, 0x30354a));
+      parts.push(box(0.18, 0.2, 0.28, side * 0.13, 0.15, 0.055, 0, leather));
+      parts.push(cyl(0.07, 0.09, 0.5, 8, side * 0.33, 1.16, 0, cloth));
+      parts.push(sph(0.085, side * 0.33, 0.88, 0, skin, 10));
+      // Hombreras para guardias y nobles
+      if (guard || def.role === 'noble' || def.role === 'guildmaster') {
+        parts.push(sph(0.12, side * 0.29, 1.42, 0, guard ? metal : gold, 10));
+      } else {
+        parts.push(sph(0.105, side * 0.29, 1.42, 0, cloth, 10));
+      }
+    }
+    
+    // Cabeza anime con ojos detallados (esclera, iris, pupila, brillo)
+    parts.push(sph(0.24, 0, 1.66, 0, skin, 12));
+    parts.push(sph(0.255, 0, 1.75, -0.025, hair, 12));
+    for (const side of [-1, 1]) {
+      // Esclera
+      parts.push(sph(0.044, side * 0.086, 1.69, 0.213, 0xf5f2ec, 10));
+      // Iris
+      parts.push(sph(0.032, side * 0.086, 1.69, 0.23, new THREE.Color(def.appearance.eyeColor).getHex(), 10));
+      // Pupila
+      parts.push(sph(0.015, side * 0.086, 1.69, 0.25, 0x141324, 10));
+      // Brillo corneal
+      parts.push(sph(0.008, side * 0.083, 1.69, 0.26, 0xffffff, 8));
+      // Cejas
+      parts.push(box(0.075, 0.018, 0.018, side * 0.086, 1.755, 0.225, side * -0.08, hair));
+      parts.push(box(0.055, 0.22, 0.07, side * 0.17, 1.68, -0.08, side * 0.2, hair));
+    }
+    parts.push(sph(0.027, 0, 1.635, 0.24, skin, 10));
+    parts.push(box(0.07, 0.012, 0.016, 0, 1.57, 0.226, 0, 0x8a4b4b));
+
+    // Racial facial silhouettes remain visible on the lightweight fallback.
+    if (isDwarf && age >= 14) {
+      parts.push(sph(0.13, 0, 1.51, 0.19, hair, 9));
+      parts.push(cone(0.14, 0.32, 7, 0, 1.34, 0.17, hair));
+      for (const side of [-1, 1]) parts.push(sph(0.09, side * 0.11, 1.53, 0.2, hair, 8));
+    }
+    
+    // Orejas de elfo / bestia
+    if (isElf || isBeastkin) {
+      for (const side of [-1, 1]) {
+        const ear = cone(isElf ? 0.065 : 0.1, isElf ? 0.34 : 0.27, 6, 0, 0, 0, skin);
+        transform(ear.geo, side * 0.25, 1.69, 0, 0, 0, -side * (isElf ? 1.25 : 0.9));
+        parts.push(ear);
+      }
+    }
+    
+    // Cuernos y alas de demonio
+    if (isDemon) {
+      for (const side of [-1, 1]) {
+        const horn = cone(0.105, 0.58, 6, 0, 0, 0, demonHorn);
+        transform(horn.geo, side * 0.18, 1.9, 0, -0.12, 0, side * -0.38);
+        parts.push(horn);
+      }
+      // Alas
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Group();
+        wing.name = 'ProceduralDemonWing';
+        wing.position.set(side * 0.34, 1.2, -0.22);
+        const wingGeo = new THREE.BufferGeometry();
+        wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+          0, 0, 0,
+          side * 0.92, 0.25, 0,
+          side * 0.68, -0.88, 0,
+          0, -0.22, 0,
+        ], 3));
+        wingGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 0.75, 0.7, 0, 0, 0.25], 2));
+        wingGeo.setIndex([0, 1, 2, 0, 2, 3]);
+        wingGeo.computeVertexNormals();
+        wing.add(new THREE.Mesh(wingGeo, new THREE.MeshLambertMaterial({ color: demonWing, side: THREE.DoubleSide })));
+        body.add(wing);
+        proceduralRaceDecor.push(wing);
+      }
+    }
+
+    // Variantes por rol
+    if (guard) {
+      parts.push(box(0.43, 0.39, 0.075, 0, 1.2, 0.25, 0, metal));
+      parts.push(box(0.055, 0.39, 0.02, 0, 1.2, 0.295, 0, 0xd8b46a));
+      parts.push(sph(0.265, 0, 1.78, -0.01, metal, 12));
+      parts.push(box(0.39, 0.07, 0.08, 0, 1.72, 0.225, 0, metal));
+      parts.push(cone(0.075, 0.36, 7, 0, 2.08, -0.04, 0xa93445));
+      parts.push(cyl(0.025, 0.03, 2.05, 7, 0.43, 1.22, 0.04, 0x6a4a2a));
+      parts.push(cone(0.075, 0.27, 7, 0.43, 2.37, 0.04, metal));
+      parts.push(box(0.38, 0.54, 0.08, -0.43, 1.08, 0.12, 0, 0x596f89));
+      parts.push(box(0.28, 0.42, 0.025, -0.43, 1.08, 0.175, 0, 0xd8b46a));
+    } else if (def.role === 'blacksmith' || def.role === 'alchemist') {
+      parts.push(box(0.34, 0.47, 0.035, 0, 1.08, 0.275, 0, 0x6a4938));
+      parts.push(box(0.13, 0.13, 0.48, 0.38, 0.91, 0.12, 0.4, 0x747c84));
+    } else if (def.role === 'merchant' || def.role === 'noble') {
+      parts.push(box(0.34, 0.26, 0.2, 0.36, 0.78, 0.1, 0.2, 0x7a5a3a));
+      parts.push(cyl(0.27, 0.27, 0.045, 12, 0, 1.43, 0, 0xd8b46a));
+      if (def.role === 'noble') {
+        parts.push(box(0.55, 0.06, 1.1, 0, 0.5, -0.2, royalBlue));
+      }
+    } else if (def.role === 'priest' || def.role === 'guildmaster') {
+      parts.push(cyl(0.3, 0.36, 0.88, 12, 0, 1.08, 0, def.role === 'priest' ? 0xe8ddc0 : 0x8a2a3a));
+      parts.push(box(0.06, 0.64, 0.025, 0, 1.2, 0.31, 0, 0xd8b46a));
+    } else if (def.role === 'mage') {
+      parts.push(cyl(0.035, 0.045, 1.55, 8, 0.38, 1.16, 0.05, 0x6a4a2a));
+      parts.push(sph(0.11, 0.38, 1.98, 0.05, 0x9fe8ff, 12));
+    } else if (def.role === 'king' || def.role === 'trainer') {
+      parts.push(cyl(0.3, 0.36, 0.88, 12, 0, 1.08, 0, royalBlue));
+      parts.push(box(0.55, 0.06, 1.3, 0, 0.5, -0.2, royalBlue));
+      parts.push(cone(0.04, 0.18, 5, 0, 2.0, 0, gold));
+      for (let i = 0; i < 5; i++) {
+        const angle = (i / 5) * Math.PI * 2;
+        const spike = cone(0.03, 0.14, 4, 0, 0, 0, gold);
+        transform(spike.geo, Math.cos(angle) * 0.2, 2.05, Math.sin(angle) * 0.2, -0.2, 0, 0);
+        parts.push(spike);
+      }
+    }
+
+    const mesh = mergedMesh(parts, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false, map: surfaceDetail() }));
+    mesh.castShadow = true;
+    body.add(mesh);
+    let saluteArm: THREE.Group | undefined;
+    if (guard) {
+      saluteArm = new THREE.Group();
+      saluteArm.position.set(0.33, 1.16, 0.02);
+      const vambrace = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), new THREE.MeshLambertMaterial({ color: metal }));
+      vambrace.position.y = -0.2;
+      vambrace.castShadow = true;
+      saluteArm.add(vambrace);
+      saluteArm.visible = false;
+      body.add(saluteArm);
+    }
+    const buildScale = def.appearance.build;
+    body.scale.set(scale * buildScale, scale, scale * buildScale);
+    group.add(body);
+
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: makeTextTexture(def.name, '#ffe9c2', 30), transparent: true, depthTest: false, opacity: 0.95,
+    }));
+    label.scale.set(3.4, 0.85, 1);
+    label.position.y = 2.35 * scale;
+    label.renderOrder = 18;
+    group.add(label);
+    this.labels.push(label);
+
+    const entityId = gameplayEntityStore.create(
+      EntityComponent.Transform | EntityComponent.Velocity | EntityComponent.Health |
+      EntityComponent.Faction | EntityComponent.AIState | EntityComponent.Renderable |
+      EntityComponent.Collider | EntityComponent.Interactable | EntityComponent.Inventory | EntityComponent.Schedule,
+    );
+    gameplayEntityStore.x[entityId] = x;
+    gameplayEntityStore.y[entityId] = y;
+    gameplayEntityStore.z[entityId] = z;
+    const actorMaxHealth = 90 + (def.level ?? 1) * 8;
+    gameplayEntityStore.health[entityId] = actorMaxHealth;
+    gameplayEntityStore.maxHealth[entityId] = actorMaxHealth;
+    gameplayEntityStore.faction[entityId] = def.role === 'guard' ? 1 : def.race === 'demonio' ? 2 : 0;
+    gameplayEntityStore.colliderRadius[entityId] = 0.45 * scale;
+    gameplayEntityStore.setAIState(entityId, def.role === 'guard' ? 'patrol' : 'work');
+    const actor: NpcActor = {
+      entityId, def, group, body, label, proceduralMesh: mesh, proceduralRaceDecor, phase: Math.random() * 6.28, timer: 0, isVillager: false,
+      brain: new NpcBrain(def.role), intent: 'Trabajando', attackCooldown: 0,
+      health: actorMaxHealth, maxHealth: actorMaxHealth, downTimer: 0, useGLBAnimation: false,
+      homePosition: new THREE.Vector3(points.home[0], y, points.home[1]),
+      workPosition: new THREE.Vector3(points.work[0], y, points.work[1]),
+      saluteArm, saluteTimer: 0, saluteCooldown: Math.random() * 5,
+    };
+    this.group.add(group);
+    this.actors.set(def.id, actor);
+    return actor;
+  }
+
+  /** Spawnea un enemigo con etiqueta flotante (nombre, nivel, jefe). */
+  spawnEnemy(def: EnemyDef, position: THREE.Vector3): THREE.Group {
+    const group = new THREE.Group();
+    group.position.copy(position);
+    group.userData.entityType = 'enemy';
+    group.userData.enemyId = def.id;
+
+    const isBoss = def.behaviour === 'boss';
+    const labelText = `${isBoss ? '👑 JEFE ' : ''}${def.name}  Nv.${def.level}`;
+    const labelColor = isBoss ? '#ffd44a' : def.element === 'dark' ? '#d8a8ff' : def.element === 'fire' ? '#ff6a2a' : '#ffe9c2';
+    const label = FloatingLabel.getLabel(labelText, labelColor, isBoss ? 42 : 32, isBoss ? 3.5 : 2.5);
+    group.add(label.sprite);
+    this.enemyLabels.set(def.id, label);
+
+    return group;
+  }
+
+  /** Libera etiqueta flotante de enemigo. */
+  releaseEnemyLabel(enemyId: string) {
+    const label = this.enemyLabels.get(enemyId);
+    if (label) { FloatingLabel.release(label); this.enemyLabels.delete(enemyId); }
+  }
+
+  /** Residents with distinct names, local roles and working daily routines. */
+  spawnVillagers(townId: string, points: THREE.Vector3[], count = 4) {
+    const [ox, oz] = this.opts.townOffset?.(townId) ?? [0, 0];
+    for (let i = 0; i < count && i < points.length; i++) {
+      const p = points[i];
+      const def = createAmbientCitizen(townId, i, [p.x, p.z]);
+      const actor = this.spawn(def, [ox, oz]);
+      actor.isVillager = true;
+      actor.group.position.set(p.x + ox, this.opts.groundY(p.x + ox, p.z + oz), p.z + oz);
+      actor.homePosition.set(p.x + ox, actor.group.position.y, p.z + oz);
+      actor.workPosition.copy(actor.homePosition);
+      actor.wanderTarget = new THREE.Vector3(p.x + ox, actor.group.position.y, p.z + oz);
+      actor.timer = Math.random() * 3;
+      actor.label.visible = false;
+    }
+  }
+
+  /** Marca visual (!) sobre los NPC que tienen misiones disponibles. */
+  setQuestMarkers(map: Map<string, boolean>) {
+    for (const actor of this.actors.values()) {
+      const has = map.get(actor.def.id) ?? false;
+      if (has && !actor.marker) {
+        const marker = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: makeTextTexture('!', '#ffe36b', 44), transparent: true, depthTest: false,
+        }));
+        marker.scale.set(0.9, 0.9, 1);
+        marker.position.y = 3.1;
+        marker.renderOrder = 19;
+        actor.group.add(marker);
+        actor.marker = marker;
+      }
+      if (actor.marker) actor.marker.visible = !!map.get(actor.def.id);
+    }
+  }
+
+  nearest(x: number, z: number, maxDistance = 3.4): NpcActor | undefined {
+    let best: NpcActor | undefined;
+    let bd = maxDistance * maxDistance;
+    for (const actor of this.actors.values()) {
+      if (actor.isVillager || !isSceneObjectVisible(actor.group)) continue;
+      const dx = actor.group.position.x - x;
+      const dz = actor.group.position.z - z;
+      const d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; best = actor; }
+    }
+    return best;
+  }
+
+  update(dt: number, playerPos: THREE.Vector3, enemies: readonly Enemy[] = [], hour = 12, playerHpRatio = 1, day = 1, playerRot = 0) {
+    for (const actor of this.actors.values()) {
+      if (actor.health <= 0) {
+        actor.downTimer = Math.max(0, actor.downTimer - dt);
+        if (actor.downTimer <= 0) {
+          actor.health = Math.ceil(actor.maxHealth * 0.6);
+          actor.group.visible = true;
+          actor.intent = 'Recuperándose';
+          gameplayEntityStore.health[actor.entityId] = actor.health;
+          gameplayEntityStore.setAIState(actor.entityId, 'rest');
+        }
+        continue;
+      }
+      actor.phase += dt * 1.6;
+      actor.attackCooldown = Math.max(0, actor.attackCooldown - dt);
+      actor.saluteCooldown = Math.max(0, actor.saluteCooldown - dt);
+      if (actor.saluteArm) {
+        const visitor = this.nearestVisitor(actor, playerPos, 4.2);
+        if (visitor && actor.saluteCooldown <= 0 && actor.saluteTimer <= 0) {
+          actor.saluteTimer = 1.35;
+          actor.saluteCooldown = 9 + (actor.phase % 5);
+          actor.body.rotation.y = Math.atan2(visitor.x - actor.group.position.x, visitor.z - actor.group.position.z);
+        }
+        actor.saluteTimer = Math.max(0, actor.saluteTimer - dt);
+        actor.saluteArm.visible = actor.saluteTimer > 0;
+        const saluteProgress = actor.saluteTimer > 0 ? Math.min(1, (1.35 - actor.saluteTimer) * 5, actor.saluteTimer * 5) : 0;
+        actor.saluteArm.rotation.z = -2.35 * saluteProgress;
+      }
+      
+      // Update GLB animation mixer
+    if (actor.useGLBAnimation && actor.mixer && actor.glbModel?.visible) {
+        actor.mixer.update(dt);
+      }
+      
+      const dx = playerPos.x - actor.group.position.x;
+      const dz = playerPos.z - actor.group.position.z;
+      const oldX = actor.group.position.x;
+      const oldY = actor.group.position.y;
+      const oldZ = actor.group.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 36 && !actor.glbModel && !actor.glbLoad) {
+        if (actor.def.role === 'guard') void this.attachGuardModel(actor);
+        else if (raceAssetForNpc(actor.def)) void this.attachRaceModel(actor);
+      }
+      if (actor.glbModel) {
+        const detailed = dist < 36;
+        actor.glbModel.visible = detailed;
+        if (actor.proceduralMesh) actor.proceduralMesh.visible = !detailed;
+        actor.proceduralRaceDecor?.forEach(decor => { decor.visible = !detailed; });
+      }
+      const isCompanion = this.companionIds.includes(actor.def.id);
+      const followCompanion = isCompanion && this.partyVisible;
+      actor.group.visible = dist < 280 || followCompanion;
+      if (dist >= 280 && !followCompanion) { this.syncActor(actor); continue; }
+      actor.body.position.y = Math.sin(actor.phase) * 0.02;
+      const visible = dist < 26 && !actor.isVillager;
+      if (actor.label.visible !== visible) actor.label.visible = visible;
+      if (actor.marker) actor.marker.position.y = 3.1 + Math.sin(actor.phase * 2) * 0.08;
+
+      let threat: THREE.Vector3 | undefined;
+      let threatDistance = Infinity;
+      if (dist < 100) {
+        for (const enemy of enemies) {
+          if (enemy.runtime.hp <= 0) continue;
+          const d = actor.group.position.distanceTo(enemy.runtime.group.position);
+          if (d < threatDistance) { threatDistance = d; threat = enemy.runtime.group.position; }
+        }
+      }
+      const decision = actor.brain.update(dt, {
+        id: actor.def.id, role: actor.def.role, hour,
+        position: actor.group.position,
+        home: actor.homePosition,
+        work: actor.workPosition,
+        player: playerPos, playerHpRatio, threat, threatDistance, day,
+      });
+      if (followCompanion && decision.intent !== 'defend') {
+        const slot = this.companionIds.indexOf(actor.def.id);
+        const side = slot === 0 ? -1 : slot === 1 ? 1 : 0;
+        const back = slot === 2 ? 2.5 : 2.0;
+        const fx = Math.sin(playerRot), fz = Math.cos(playerRot);
+        decision.target.set(playerPos.x - fx * back + fz * side * 1.1, 0, playerPos.z - fz * back - fx * side * 1.1);
+        decision.speed = 3.2;
+        decision.intent = 'mission';
+        decision.label = 'Acompañando al grupo';
+        if (this.dungeonMode) decision.target.y = 0;
+        else decision.target.y = this.opts.groundY(decision.target.x, decision.target.z);
+      }
+      actor.intent = decision.label;
+      gameplayEntityStore.setAIState(actor.entityId, decision.intent);
+      
+      // Play GLB animations based on intent
+      if (actor.useGLBAnimation && actor.mixer && actor.glbAnimations && actor.glbAnimations.length > 0) {
+        const intentAnimMap: Record<string, string> = {
+          patrol: 'Walk',
+          defend: 'Attack',
+          work: 'Idle',
+          rest: 'Idle',
+          socialize: 'Idle',
+          mission: 'Walk',
+          heal: 'Idle',
+        };
+        const targetAnim = intentAnimMap[decision.intent] || 'Idle';
+        if (actor.currentAction?.getClip().name !== targetAnim) {
+          actor.currentAction = playAnimation(actor.mixer, actor.glbAnimations, targetAnim, THREE.LoopRepeat, 0.15) ?? undefined;
+        }
+      }
+      
+      if (dist < 150) {
+        const tx = decision.target.x - actor.group.position.x;
+        const tz = decision.target.z - actor.group.position.z;
+        const td = Math.hypot(tx, tz);
+        if (td > 0.5) {
+          const step = Math.min(td, decision.speed * dt);
+          const [nextX, nextZ] = this.opts.collides
+            ? resolveNpcStep(actor.group.position.x, actor.group.position.z, decision.target.x, decision.target.z, step, actor.def.id.length % 2 ? 1 : -1, this.opts.collides)
+            : [actor.group.position.x + tx / td * step, actor.group.position.z + tz / td * step];
+          actor.group.position.x = nextX;
+          actor.group.position.z = nextZ;
+          actor.group.position.y = this.dungeonMode ? 0 : this.opts.groundY(actor.group.position.x, actor.group.position.z);
+          actor.body.rotation.y = Math.atan2(tx, tz);
+          actor.body.position.y += Math.abs(Math.sin(actor.phase * 4)) * 0.025;
+        } else if (dist < 8 && dist > 0.1) actor.body.rotation.y = Math.atan2(dx, dz);
+      }
+      const inverseDt = dt > 0 ? 1 / dt : 0;
+      this.syncActor(
+        actor,
+        (actor.group.position.x - oldX) * inverseDt,
+        (actor.group.position.y - oldY) * inverseDt,
+        (actor.group.position.z - oldZ) * inverseDt,
+      );
+    }
+  }
+
+  combatTargets() {
+    this.combatTargetBuffer.length = 0;
+    for (const actor of this.actors.values()) {
+      if (actor.health <= 0 || !isSceneObjectVisible(actor.group) ||
+        !(actor.def.role === 'guard' || actor.def.role === 'adventurer' || this.companionIds.includes(actor.def.id))) continue;
+      let target = this.combatTargetCache.get(actor.def.id);
+      if (!target) {
+        target = {
+          id: actor.def.id,
+          position: actor.group.position,
+          alive: () => actor.health > 0 && isSceneObjectVisible(actor.group),
+          receiveDamage: (amount: number) => {
+            actor.health = Math.max(0, actor.health - Math.max(1, Math.floor(amount)));
+            gameplayEntityStore.health[actor.entityId] = actor.health;
+            if (actor.health <= 0) {
+              actor.downTimer = 30;
+              actor.group.visible = false;
+              actor.intent = 'Herido; evacuado para recibir atención';
+              gameplayEntityStore.setAIState(actor.entityId, 'down');
+            }
+          },
+        };
+        this.combatTargetCache.set(actor.def.id, target);
+      }
+      this.combatTargetBuffer.push(target);
+    }
+    return this.combatTargetBuffer;
+  }
+
+  private nearestVisitor(guard: NpcActor, player: THREE.Vector3, radius: number): THREE.Vector3 | undefined {
+    if (!isSceneObjectVisible(guard.group)) return undefined;
+    let nearest = Math.hypot(player.x - guard.group.position.x, player.z - guard.group.position.z) < radius ? player : undefined;
+    let distance = nearest ? Math.hypot(nearest.x - guard.group.position.x, nearest.z - guard.group.position.z) : radius;
+    for (const other of this.actors.values()) {
+      if (other === guard || other.def.role === 'guard' || other.health <= 0 || !isSceneObjectVisible(other.group)) continue;
+      const d = Math.hypot(other.group.position.x - guard.group.position.x, other.group.position.z - guard.group.position.z);
+      if (d < distance) { distance = d; nearest = other.group.position; }
+    }
+    return nearest;
+  }
+
+  private syncActor(actor: NpcActor, vx = 0, vy = 0, vz = 0) {
+    const id = actor.entityId;
+    gameplayEntityStore.x[id] = actor.group.position.x;
+    gameplayEntityStore.y[id] = actor.group.position.y;
+    gameplayEntityStore.z[id] = actor.group.position.z;
+    gameplayEntityStore.vx[id] = vx;
+    gameplayEntityStore.vy[id] = vy;
+    gameplayEntityStore.vz[id] = vz;
+  }
+
+  dispose() {
+    for (const actor of this.actors.values()) gameplayEntityStore.destroy(actor.entityId);
+    this.actors.clear();
+    FloatingLabel.releaseAll();
+    this.enemyLabels.clear();
+    this.scene.remove(this.group, this.partyGroup);
+    for (const root of [this.group, this.partyGroup]) root.traverse(object => {
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.Sprite)) return;
+      object.geometry?.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if ('map' in material && material.map instanceof THREE.Texture) material.map.dispose();
+        material.dispose();
+      }
+    });
+    this.group.clear();
+    this.partyGroup.clear();
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "ISEKAI — Rebirth of the Eternal World",
+  "short_name": "ISEKAI",
+  "description": "RPG 3D de mundo abierto estilo anime.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0a0714",
+  "theme_color": "#0a0714",
+  "lang": "es"
+}

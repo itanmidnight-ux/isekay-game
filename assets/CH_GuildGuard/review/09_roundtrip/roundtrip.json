@@ -1,0 +1,12 @@
+{
+  "file": "CH_GuildGuard.glb",
+  "meshes": 30,
+  "triangles": 6156,
+  "actions": [
+    "Attack",
+    "Idle",
+    "Walk"
+  ],
+  "height": 3.3300042152404785,
+  "expected_height": 1.85
+}

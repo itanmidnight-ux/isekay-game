@@ -1,0 +1,21 @@
+{
+  "name": "isekai-rebirth",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:apk": "node scripts/build-apk.mjs",
+    "build:creatures": "node scripts/build-creature-models.mjs",
+    "doctor": "node scripts/check-native-deps.mjs",
+    "preview": "vite preview",
+    "validate-models": "node scripts/validate-models.mjs",
+    "validate-data": "node --no-warnings --loader ./scripts/ts-loader.mjs ./scripts/validate-data.mjs",
+    "smoke:core": "node --no-warnings --loader ./scripts/ts-loader.mjs ./scripts/smoke-core.mjs",
+    "smoke:game": "node scripts/smoke.mjs",
+    "benchmark:spatial": "node --no-warnings --loader ./scripts/ts-loader.mjs ./scripts/bench-spatial.mjs"
+  },
+  "dependencies": { "three": "^0.187.0" },
+  "devDependencies": { "typescript": "^5.9.3", "vite": "^7.1.9", "vite-plugin-singlefile": "^2.3.0", "@types/three": "^0.187.0" }
+}

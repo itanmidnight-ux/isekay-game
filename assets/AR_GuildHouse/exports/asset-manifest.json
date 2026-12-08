@@ -1,0 +1,23 @@
+{
+  "asset": "AR_GuildHouse",
+  "units": "metres",
+  "triangles": 16800,
+  "budget_triangles": 9000,
+  "animations": [],
+  "inferred": [
+    "rear windows",
+    "interior plan",
+    "roof back",
+    "sign ornament"
+  ],
+  "materials": [
+    "AGED_OAK",
+    "DOOR_WALNUT",
+    "GUILD_BRASS",
+    "LIMESTONE",
+    "LIME_PLASTER",
+    "TERRACOTTA",
+    "TILE_EDGES",
+    "WARM_GLASS"
+  ]
+}

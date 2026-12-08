@@ -1,0 +1,27 @@
+{
+  "asset": "CH_GuildGuard",
+  "units": "metres",
+  "triangles": 6076,
+  "budget_triangles": 18000,
+  "animations": [
+    "Idle",
+    "Walk",
+    "Attack"
+  ],
+  "inferred": [
+    "back armor",
+    "side proportions",
+    "boot soles",
+    "face below visor"
+  ],
+  "materials": [
+    "BRUSHED_STEEL",
+    "EYE_WHITE",
+    "GUILD_BLUE",
+    "OLD_GOLD",
+    "PLUME_RED",
+    "SKIN",
+    "VISOR_DARK",
+    "WORN_LEATHER"
+  ]
+}
