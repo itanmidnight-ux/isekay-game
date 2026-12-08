@@ -1,0 +1,34 @@
+name: Publish ISEKAI Android ZIP
+
+on:
+  push:
+    branches: [delivery-v1.23]
+    paths: ['.github/workflows/iserkai-android-download.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Assemble and verify the signed APK
+        run: |
+          set -euo pipefail
+          apk=ISEKAI-1.23-Compacto.apk
+          archive=ISEKAI-1.23-Android.zip
+          for volume in 01 02 03 04; do
+            part="ISEKAI-1.23-Compacto-${volume}.zip"
+            curl --fail --location --retry 3 --output "$part" \
+              "https://raw.githubusercontent.com/${GH_REPO}/7de73f0384657b01913798b388017e896fa45d7f/releases/v1.23/${part}"
+            unzip -p "$part" "${apk}.part${volume}" >> "$apk"
+          done
+          echo "e90abd03a3469aef6ebbead7518f12b53662bdf3bff7b74b431c7b2db0b6d6b4  $apk" | sha256sum --check
+          zip -q -9 -X "$archive" "$apk"
+          unzip -tq "$archive"
+          unzip -p "$archive" "$apk" | cmp - "$apk"
+          gh release upload v1.23 "$archive"
